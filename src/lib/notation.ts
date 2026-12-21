@@ -655,7 +655,7 @@ function emitMscx(staves: NStaff[]): string {
 
 /* ------------------------------ containers ------------------------------ */
 
-function containerXml(rootfile: string, mediaType?: string) {
+export function containerXml(rootfile: string, mediaType?: string) {
   const mt = mediaType ? ` media-type="${mediaType}"` : "";
   return `<?xml version="1.0" encoding="UTF-8"?>\n<container><rootfiles><rootfile full-path="${rootfile}"${mt}/></rootfiles></container>`;
 }
@@ -740,7 +740,7 @@ async function unpack(
   ];
 }
 
-async function packText(
+export async function packText(
   content: string,
   innerName: string,
   container: string,
@@ -793,6 +793,11 @@ async function musicxmlText(file: File, progress: Progress): Promise<string> {
 }
 
 const MUSICXML_TYPE = "application/vnd.recordare.musicxml+xml";
+
+/** MusicXML text → MuseScore .mscx text (used by the sheet-music OCR). */
+export function musicxmlToMscx(text: string): string {
+  return emitMscx(parseMusicXml(text));
+}
 
 export async function convertNotation(
   file: File,

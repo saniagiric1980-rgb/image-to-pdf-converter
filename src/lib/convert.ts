@@ -12,6 +12,7 @@ import { videoGif, videoFrame } from "./video";
 import { pdfToTextDocx } from "./pdfDocx";
 import { qrConvert } from "./qr";
 import { convertNotation } from "./notation";
+import { convertOcr, NOTATION_OUTPUTS, OMR_EXTS } from "./omr";
 
 export async function convert(
   files: File[],
@@ -39,6 +40,10 @@ export async function convert(
   // Music: MP3 / WAV with trimming, speed and volume
   if ((to === "mp3" || to === "wav") && AUDIO_EXTS.includes(from))
     return convertAudio(f, to, s, progress);
+
+  // Sheet-music recognition: PDF/image pages → .mscz/.mscx/.mxl/.musicxml
+  if (OMR_EXTS.includes(from) && NOTATION_OUTPUTS.includes(to))
+    return convertOcr(files, to, s, progress);
 
   // Notation: .mscz/.mscx and .mxl/.musicxml (ZIP containers)
   if (

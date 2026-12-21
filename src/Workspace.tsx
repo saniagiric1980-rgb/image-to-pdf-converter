@@ -272,7 +272,10 @@ export function Workspace({
       : (actions.find((a) => a !== fromExt) ?? actions[0]);
   const isPhotoPdf = to === "pdf" && fromExt !== "docx";
   const isPdfRender = fromExt === "pdf" && (to === "png" || to === "jpg");
-  const grouped = isPhotoPdf || to === "merge" || to === "zip";
+  const isOcrNotation =
+    ["mscz", "mscx", "mxl", "musicxml"].includes(to) &&
+    ["pdf", "png", "jpg", "webp", "gif", "bmp", "avif", "svg"].includes(fromExt);
+  const grouped = isPhotoPdf || to === "merge" || to === "zip" || isOcrNotation;
   const isAudio =
     AUDIO_EXTS.includes(fromExt) && (to === "mp3" || to === "wav");
   const isVideoGif = to === "gif";
@@ -627,7 +630,7 @@ export function Workspace({
             </>
           )}
 
-          {isPdfRender && (
+          {(isPdfRender || (isOcrNotation && fromExt === "pdf")) && (
             <label>
               Resolution{" "}
               <select
@@ -812,6 +815,15 @@ export function Workspace({
           </p>
         )}
 
+        {isOcrNotation && (
+          <p className="hint">
+            Sheet-music recognition is basic: clear black-on-white pages
+            recognize best. The top staff of each system is read as treble
+            clef, the staff below as bass; key signatures and accidentals
+            are not read (C major), and rhythms are approximated from
+            noteheads, stems and beams. For PDF pick 300 DPI for accuracy.
+          </p>
+        )}
         {isPhotoPdf && (
           <p className="hint">
             Original JPG and PNG files are embedded into the PDF without recompression — maximum

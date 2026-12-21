@@ -181,11 +181,11 @@ export const tools: ToolDef[] = [
   {
     id: "notation",
     title: "MuseScore and MusicXML Notation",
-    description: ".mscz, .mscx, .mxl \u2194 .musicxml (any \u2192 any)",
+    description: ".mscz/.musicxml files \u2194, plus PDF/PNG/JPG sheet-music recognition",
     icon: Music2,
     color: "purple",
     category: 5,
-    input: "mscz mscx mxl musicxml xml",
+    input: "mscz mscx mxl musicxml xml pdf png jpg webp gif bmp avif svg",
     output: "mscz mscx mxl musicxml",
   },
   {
@@ -310,13 +310,23 @@ export function acceptFor(tool?: ToolDef): string | undefined {
 
 // Any notation input can be saved as .mscz, .mscx, .mxl or .musicxml
 // (containers are unpacked/repacked losslessly; MuseScore ↔ MusicXML
-// goes through a basic note-model conversion).
+// goes through a basic note-model conversion; PDF/image pages of sheet
+// music are recognized with the basic OMR in lib/omr.ts).
 const NOTATION_PAIRS: Record<string, string[]> = {
   mscz: ["mscx", "mxl", "musicxml"],
   mscx: ["mscz", "mxl", "musicxml"],
   mxl: ["musicxml", "mscx", "mscz"],
   musicxml: ["mxl", "mscx", "mscz"],
   xml: ["musicxml", "mxl", "mscx", "mscz"],
+  // Sheet-music images/PDF pages → notation via OCR (see lib/omr.ts)
+  pdf: ["mscz", "musicxml", "mscx", "mxl"],
+  png: ["mscz", "musicxml", "mscx", "mxl"],
+  jpg: ["mscz", "musicxml", "mscx", "mxl"],
+  webp: ["mscz", "musicxml", "mscx", "mxl"],
+  gif: ["mscz", "musicxml", "mscx", "mxl"],
+  bmp: ["mscz", "musicxml", "mscx", "mxl"],
+  avif: ["mscz", "musicxml", "mscx", "mxl"],
+  svg: ["mscz", "musicxml", "mscx", "mxl"],
 };
 
 export const options = (files: File[], tool?: ToolDef) =>
