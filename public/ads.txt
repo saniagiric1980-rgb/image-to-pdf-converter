@@ -1,0 +1,3 @@
+# Замените pub-0000000000000000 на ваш Publisher ID из Google AdSense,
+# либо удалите этот файл, пока не получите одобрение AdSense.
+google.com, pub-0000000000000000, DIRECT, f13b81f11cd6c75d

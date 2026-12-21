@@ -1,5 +1,34 @@
 import JSZip from "jszip";
-import type { Progress } from "../catalog";
+import { ext, type Progress } from "../catalog";
+
+const MAX_UNPACKED = 512 * 1024 * 1024;
+// Уже сжатые форматы нет смысла пережимать DEFLATE — бережём время.
+const STORE_EXTS = new Set([
+  "jpg", "png", "webp", "gif", "avif", "mp4", "zip", "pdf", "docx",
+  "xlsx", "mp3", "wav", "gz",
+]);
+
+function safeName(name: string): string {
+  // Плоские имена: без путей — это заодно защита от Zip Slip.
+  const flat = name.replace(/[\\/]+/g, "_").replace(/^_+/, "") || "file";
+  return flat;
+}
+
+function dedupe(names: Set<string>, name: string): string {
+  if (!names.has(name)) {
+    names.add(name);
+    return name;
+  }
+  const dot = name.lastIndexOf(".");
+  const base = dot > 0 ? name.slice(0, dot) : name;
+  const suffix = dot > 0 ? name.slice(dot) : "";
+  let i = 2;
+  let candidate = `${base} (${i})${suffix}`;
+  while (names.has(candidate)) candidate = `${base} (${++i})${suffix}`;
+  names.add(candidate);
+  return candidate;
+}
+
 export async function archive(
   files: File[],
   unpack: boolean,
@@ -7,37 +36,54 @@ export async function archive(
 ) {
   const zip = new JSZip();
   if (unpack) {
+    if (!files.length) throw Error("Нет файла архива");
     await zip.loadAsync(await files[0].arrayBuffer());
     const entries = Object.values(zip.files).filter((e) => !e.dir);
     if (!entries.length) throw Error("Архив пуст");
+
+    // Предварительная проверка размера по заголовкам — до распаковки.
+    let declared = 0;
+    for (const e of entries) {
+      declared += Number((e as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize ?? 0);
+    }
+    if (declared > MAX_UNPACKED)
+      throw Error("Размер распакованных файлов превышает 512 МБ");
+
     const results: File[] = [];
+    const used = new Set<string>();
     let total = 0;
     for (const [i, e] of entries.entries()) {
-      total += (e as any)._data.uncompressedSize;
-      if (total > 512 * 1024 * 1024)
+      let blob: Blob;
+      try {
+        blob = await e.async("blob");
+      } catch {
+        throw Error(`Повреждён файл в архиве: ${e.name}`);
+      }
+      total += blob.size;
+      if (total > MAX_UNPACKED)
         throw Error("Размер распакованных файлов превышает 512 МБ");
-      results.push(
-        new File([await e.async("blob")], e.name.replace(/[\\/]/g, "_")),
-      );
-      progress((100 * (i + 1)) / entries.length);
+      results.push(new File([blob], dedupe(used, safeName(e.name))));
+      progress(((i + 1) * 100) / entries.length);
     }
     return results;
   }
-  for (const f of files) {
-    let name = f.name,
-      i = 1;
-    while (zip.file(name)) name = `${i++}-${f.name}`;
-    zip.file(name, await f.arrayBuffer());
+
+  if (!files.length) throw Error("Нет файлов для архива");
+  const used = new Set<string>();
+  for (const [i, f] of files.entries()) {
+    const name = dedupe(used, f.name);
+    const store = STORE_EXTS.has(ext(f));
+    zip.file(name, await f.arrayBuffer(), {
+      compression: store ? "STORE" : "DEFLATE",
+      compressionOptions: { level: 6 },
+    });
+    progress(((i + 1) / files.length) * 70);
   }
+  const blob = await zip.generateAsync(
+    { type: "blob", compression: "DEFLATE" },
+    (m) => progress(70 + m.percent * 0.3),
+  );
   return [
-    new File(
-      [
-        await zip.generateAsync({ type: "blob", compression: "DEFLATE" }, (m) =>
-          progress(m.percent),
-        ),
-      ],
-      "forma-files.zip",
-      { type: "application/zip" },
-    ),
+    new File([blob], "forma-files.zip", { type: "application/zip" }),
   ];
 }
