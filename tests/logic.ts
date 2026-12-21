@@ -81,10 +81,15 @@ const word = tools.find((t) => t.id === "word")!;
 eq("word docx→pdf allowed", options([F("a.docx")], word).includes("pdf"), true);
 eq("word docx→txt allowed", options([F("a.docx")], word).includes("txt"), true);
 const notation = tools.find((t) => t.id === "notation")!;
-eq("notation mscz→mscx", JSON.stringify(options([F("a.mscz")], notation)), JSON.stringify(["mscx"]));
+eq("notation mscz→mscx", options([F("a.mscz")], notation).includes("mscx"), true);
+eq("notation mscz→musicxml", options([F("a.mscz")], notation).includes("musicxml"), true);
+eq("notation mscz→mxl", options([F("a.mscz")], notation).includes("mxl"), true);
 eq("notation mscz→mscz excluded", options([F("a.mscz")], notation).includes("mscz"), false);
-eq("notation mxl→musicxml", JSON.stringify(options([F("a.mxl")], notation)), JSON.stringify(["musicxml"]));
-eq("notation xml→mxl", JSON.stringify(options([F("a.xml")], notation)), JSON.stringify(["mxl"]));
+eq("notation mxl→musicxml", options([F("a.mxl")], notation).includes("musicxml"), true);
+eq("notation mxl→mscz", options([F("a.mxl")], notation).includes("mscz"), true);
+eq("notation musicxml→mscz", options([F("a.musicxml")], notation).includes("mscz"), true);
+eq("notation xml→mxl", options([F("a.xml")], notation).includes("mxl"), true);
+eq("notation xml→mscz", options([F("a.xml")], notation).includes("mscz"), true);
 
 console.log("parseHash");
 eq("home", parseHash("#/"), { name: "home" });

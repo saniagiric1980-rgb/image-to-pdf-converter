@@ -181,7 +181,7 @@ export const tools: ToolDef[] = [
   {
     id: "notation",
     title: "MuseScore and MusicXML Notation",
-    description: ".mscz \u2194 .mscx, .mxl \u2194 .musicxml",
+    description: ".mscz, .mscx, .mxl \u2194 .musicxml (any \u2192 any)",
     icon: Music2,
     color: "purple",
     category: 5,
@@ -308,12 +308,15 @@ export function acceptFor(tool?: ToolDef): string | undefined {
   return parts.join(",");
 }
 
+// Any notation input can be saved as .mscz, .mscx, .mxl or .musicxml
+// (containers are unpacked/repacked losslessly; MuseScore ↔ MusicXML
+// goes through a basic note-model conversion).
 const NOTATION_PAIRS: Record<string, string[]> = {
-  mscz: ["mscx"],
-  mscx: ["mscz"],
-  mxl: ["musicxml"],
-  musicxml: ["mxl"],
-  xml: ["mxl"],
+  mscz: ["mscx", "mxl", "musicxml"],
+  mscx: ["mscz", "mxl", "musicxml"],
+  mxl: ["musicxml", "mscx", "mscz"],
+  musicxml: ["mxl", "mscx", "mscz"],
+  xml: ["musicxml", "mxl", "mscx", "mscz"],
 };
 
 export const options = (files: File[], tool?: ToolDef) =>
@@ -324,7 +327,7 @@ export const options = (files: File[], tool?: ToolDef) =>
           (t) => (!tool || tool === t) && files.every((f) => supports(t, f)),
         )
         .flatMap((t) => {
-          // Notation: only native pairs .mscz<->.mscx and .mxl<->.musicxml
+          // Notation: any input → any notation output except the same format
           if (t.id === "notation" && files.length) {
             const allowed = NOTATION_PAIRS[ext(files[0])] ?? [];
             return t.output.split(" ").filter((o) => allowed.includes(o));

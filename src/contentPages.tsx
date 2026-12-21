@@ -125,6 +125,10 @@ export const FAQ_ITEMS: [string, ReactNode][] = [
     "For privacy and security, external resources are not loaded during rendering — only images embedded in the page (data:) and local text with styles make it into the PDF. For files with linked images, open them in a browser and print to PDF (Ctrl+P).",
   ],
   [
+    "Can I convert sheet music to .mscz or .musicxml?",
+    "Yes. The notation tool accepts .mscz, .mscx, .mxl, .musicxml and .xml files and can save the result in any of these formats. Conversions inside a pair (.mscz↔.mscx, .mxl↔.musicxml) are lossless; MuseScore↔MusicXML conversion keeps notes, rhythms (including dots and simple tuplets), voices, staves, clefs, key and time signatures, but ties, beams and articulations may be simplified.",
+  ],
+  [
     "How do I turn off personalized advertising?",
     "The Privacy Policy links to Google's advertiser settings, where you can disable personalization or block cookies from advertising partners.",
   ],
