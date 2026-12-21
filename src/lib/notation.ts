@@ -424,8 +424,11 @@ function parseMscx(text: string): NStaff[] {
           let tuplet: Tuplet | undefined;
           if (curTuplet && tupletLeft > 0) {
             tuplet = curTuplet;
-            quarters = frac !== null && !measureRest ? frac : quarters * (curTuplet.normal / curTuplet.actual);
-            if (measureRest) quarters = frac ?? quarters;
+            // A tuplet chord may carry its actual <duration> fraction;
+            // otherwise scale the nominal length by normal/actual.
+            if (!measureRest)
+              quarters =
+                frac !== null ? frac : quarters * (curTuplet.normal / curTuplet.actual);
             tupletLeft--;
             if (!tupletLeft) curTuplet = undefined;
           }
@@ -604,7 +607,6 @@ function emitMscx(staves: NStaff[]): string {
 
   const staffXml = staves
     .map((st) => {
-      const groupSize = byGroup.get(st.group)!.length;
       const staffIndex = byGroup.get(st.group)!.indexOf(st);
       const measures = st.measures
         .map((m, mi) => {
@@ -641,7 +643,6 @@ function emitMscx(staves: NStaff[]): string {
               return `<voice>${prefix}${body}</voice>`;
             })
             .join("");
-          void groupSize;
           return `<Measure>${voices}</Measure>`;
         })
         .join("");
