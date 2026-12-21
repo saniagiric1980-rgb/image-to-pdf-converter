@@ -199,6 +199,7 @@ export async function textToAny(
     ];
   }
   if (to === "md") {
+    if (from === "md") return [file];
     if (from === "txt")
       return [new File([raw], stem(file) + ".md", { type: "text/markdown" })];
     if (from === "html") {

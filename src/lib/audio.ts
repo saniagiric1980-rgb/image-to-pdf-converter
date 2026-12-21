@@ -19,8 +19,49 @@ function audioContextClass(): typeof AudioContext {
   return Ctx;
 }
 
+/** Потолок длительности: дольше — и вкладку почти наверняка «положит» OOM. */
+const MAX_AUDIO_SECONDS = 20 * 60;
+
+/** Длительность по метаданным без полного декодирования (для защиты от OOM). */
+async function probeDuration(file: File): Promise<number | null> {
+  const url = URL.createObjectURL(file);
+  const audio = document.createElement("audio");
+  audio.preload = "metadata";
+  audio.src = url;
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const timer = window.setTimeout(
+        () => reject(new Error("timeout")),
+        10000,
+      );
+      audio.onloadedmetadata = () => {
+        window.clearTimeout(timer);
+        resolve();
+      };
+      audio.onerror = () => {
+        window.clearTimeout(timer);
+        reject(new Error("error"));
+      };
+    });
+    return Number.isFinite(audio.duration) ? audio.duration : null;
+  } catch {
+    return null;
+  } finally {
+    audio.removeAttribute("src");
+    audio.load();
+    URL.revokeObjectURL(url);
+  }
+}
+
 /** Декодирует любой аудиоформат, который умеет браузер (MP3, WAV, OGG, M4A, FLAC…). */
 export async function decodeAudio(file: File): Promise<AudioBuffer> {
+  // Сначала дешёвая проверка длительности: декодирование часового
+  // подкаста в память гарантированно уронит вкладку.
+  const duration = await probeDuration(file);
+  if (duration !== null && duration > MAX_AUDIO_SECONDS)
+    throw Error(
+      "Аудиофайл длиннее 20 минут — браузер не сможет обработать его без зависания. Разбейте файл на части.",
+    );
   const Ctx = audioContextClass();
   const ctx = new Ctx();
   try {
@@ -35,6 +76,12 @@ export async function decodeAudio(file: File): Promise<AudioBuffer> {
 }
 
 export async function audioInfo(file: File): Promise<AudioInfo> {
+  // Быстрый путь: длительность из метаданных, без декодирования всего
+  // файла (иначе длинный MP3 декодируется дважды — тут и при конвертации).
+  // sampleRate/channels тогда 0 — вызывающий просто их не показывает.
+  const duration = await probeDuration(file);
+  if (duration !== null)
+    return { duration, sampleRate: 0, channels: 0 };
   const buf = await decodeAudio(file);
   return {
     duration: buf.duration,
@@ -102,14 +149,12 @@ function encodeWav(buffer: AudioBuffer): Blob {
 
   const channelData: Float32Array[] = [];
   for (let ch = 0; ch < channels; ch++) channelData.push(buffer.getChannelData(ch));
-  let pos = 44;
   const shorts = new Int16Array(frames * channels);
   for (let ch = 0; ch < channels; ch++) {
     const tmp = new Int16Array(frames);
     floatToInt16(channelData[ch], tmp, 0);
     for (let i = 0; i < frames; i++) shorts[i * channels + ch] = tmp[i];
   }
-  out.setInt16(pos, 0, true); // выравнивание не требуется, пишем через Uint8 ниже
   const bytes = new Uint8Array(out.buffer);
   bytes.set(new Uint8Array(shorts.buffer), 44);
   return new Blob([out.buffer], { type: "audio/wav" });

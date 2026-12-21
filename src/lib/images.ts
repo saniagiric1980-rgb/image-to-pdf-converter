@@ -23,24 +23,15 @@ export const FRIENDLY_DECODE_ERROR =
 
 /**
  * Декодирует изображение с учётом EXIF-ориентации (фото с телефона
- * больше не ложатся боком). Для SVG при запросе квадратного размера
- * рендерит вектор сразу в нужном размере, а не растягивает растр.
+ * больше не ложатся боком). Квадратная обрезка для favicon делается
+ * уже в renderToCanvas через source-rect — исходник не растягиваем.
  */
-async function decodeImage(
-  file: File,
-  targetSquare?: number,
-): Promise<Decoded> {
+async function decodeImage(file: File): Promise<Decoded> {
   if (typeof createImageBitmap === "function") {
     try {
       const opts: ImageBitmapOptions = {
         imageOrientation: "from-image",
       } as ImageBitmapOptions;
-      const isSvg = file.type.includes("svg");
-      if (isSvg && targetSquare) {
-        opts.resizeWidth = targetSquare;
-        opts.resizeHeight = targetSquare;
-        (opts as { resizeQuality?: string }).resizeQuality = "high";
-      }
       const bitmap = await createImageBitmap(file, opts);
       return {
         source: bitmap,
@@ -95,13 +86,24 @@ export async function renderToCanvas(
   file: File,
   opts: ImageOptions = {},
 ): Promise<HTMLCanvasElement> {
-  const decoded = await decodeImage(file, opts.cropSquare);
+  const decoded = await decodeImage(file);
   try {
     let drawW = decoded.width;
     let drawH = decoded.height;
+    // Для favicon — центральная квадратная обрезка исходника,
+    // а не растяжение всего изображения в квадрат.
+    let sx = 0;
+    let sy = 0;
+    let sw = decoded.width;
+    let sh = decoded.height;
     if (opts.cropSquare) {
       drawW = opts.cropSquare;
       drawH = opts.cropSquare;
+      const side = Math.min(decoded.width, decoded.height);
+      sx = (decoded.width - side) / 2;
+      sy = (decoded.height - side) / 2;
+      sw = side;
+      sh = side;
     } else if (opts.maxSide && Math.max(drawW, drawH) > opts.maxSide) {
       const k = opts.maxSide / Math.max(drawW, drawH);
       drawW = Math.max(1, Math.round(drawW * k));
@@ -118,13 +120,10 @@ export async function renderToCanvas(
       drawW < decoded.width || drawH < decoded.height;
     ctx.imageSmoothingEnabled = downscaling;
     ctx.imageSmoothingQuality = "high";
-    if (opts.cropSquare && opts.maxSide === undefined) {
-      // Для favicon прозрачность сохраняем как есть.
-    }
     ctx.translate(canvas.width / 2, canvas.height / 2);
     if (rotate) ctx.rotate((rotate * Math.PI) / 180);
     if (opts.flip) ctx.scale(-1, 1);
-    ctx.drawImage(decoded.source, -drawW / 2, -drawH / 2, drawW, drawH);
+    ctx.drawImage(decoded.source, sx, sy, sw, sh, -drawW / 2, -drawH / 2, drawW, drawH);
     return canvas;
   } finally {
     decoded.close();

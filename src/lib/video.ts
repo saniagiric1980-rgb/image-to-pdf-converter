@@ -38,8 +38,10 @@ async function loadVideo(file: File): Promise<LoadedVideo> {
     URL.revokeObjectURL(url);
     throw e;
   }
-  if (!video.videoWidth || !Number.isFinite(video.duration))
+  if (!video.videoWidth || !Number.isFinite(video.duration)) {
+    URL.revokeObjectURL(url);
     throw Error("Браузер не смог открыть это видео. Попробуйте MP4 или WebM.");
+  }
   return { video, url, duration: video.duration };
 }
 
@@ -87,9 +89,13 @@ export async function videoGif(
       ? Math.min(s.maxSide, video.videoWidth)
       : Math.min(480, video.videoWidth);
     const gif = GIFEncoder();
-    const delay = Math.round(1000 / fps);
+    // Если кадров уперлось в потолок (150), равномерно растягиваем шаг
+    // по времени и задержку кадра — иначе GIF получится короче выбранной
+    // длительности (150/fps вместо запрошенных секунд).
+    const step = seconds / frames;
+    const delay = Math.max(10, Math.round(step * 1000));
     for (let i = 0; i < frames; i++) {
-      await seekTo(video, (i / fps) * 1); // i-й кадр на времени i/fps
+      await seekTo(video, i * step); // i-й кадр на времени i*step
       const canvas = drawFrame(video, width);
       const ctx = canvas.getContext("2d")!;
       const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);

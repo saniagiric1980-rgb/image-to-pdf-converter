@@ -1,8 +1,12 @@
 import { image } from "./images";
-import { stem } from "../catalog";
+import { stem, type Settings } from "../catalog";
 import { task } from "./task";
 
-export async function icons(file: File, to: string) {
+export async function icons(file: File, to: string, settings?: Settings) {
+  // Поворот/отражение из настроек применяем и к favicon, и к ICO
+  const transform = settings
+    ? { rotate: settings.rotate, flip: settings.flip }
+    : {};
   if (to === "base64")
     return new Promise<File[]>((resolve, reject) => {
       const reader = new FileReader();
@@ -21,7 +25,7 @@ export async function icons(file: File, to: string) {
     const sizes = [256, 48, 32, 16];
     const pngs: { size: number; data: ArrayBuffer }[] = [];
     for (const side of sizes) {
-      const png = await image(file, "png", 100, { cropSquare: side });
+      const png = await image(file, "png", 100, { cropSquare: side, ...transform });
       pngs.push({ size: side, data: await png.arrayBuffer() });
     }
     const headerSize = 6 + pngs.length * 16;
@@ -50,7 +54,9 @@ export async function icons(file: File, to: string) {
   // Favicon: квадратная обрезка по центру, а не поля вокруг картинки.
   const files: File[] = [];
   for (const side of [16, 32, 180, 192, 512]) {
-    files.push(await image(file, "png", 100, { cropSquare: side }));
+    files.push(
+      await image(file, "png", 100, { cropSquare: side, ...transform }),
+    );
   }
   const zipFiles = await task(files, "zip");
   return [

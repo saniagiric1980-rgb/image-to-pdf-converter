@@ -14,7 +14,14 @@ const PAGE_IDS = ["faq", "privacy", "terms", "about"];
 
 export function parseHash(hash: string = window.location.hash): Route {
   const clean = hash.replace(/^#/, "").replace(/^\//, "");
-  const parts = clean.split("/").filter(Boolean).map(decodeURIComponent);
+  // decodeURIComponent падает на кривых % — не роняем всё приложение.
+  const parts = clean.split("/").filter(Boolean).map((p) => {
+    try {
+      return decodeURIComponent(p);
+    } catch {
+      return p;
+    }
+  });
   if (parts[0] === "tool" && parts[1]) return { name: "tool", id: parts[1] };
   if (parts[0] && PAGE_IDS.includes(parts[0])) return { name: "page", id: parts[0] };
   return { name: "home" };

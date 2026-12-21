@@ -73,13 +73,25 @@ export default function App() {
     }
   }, [dark]);
 
-  // Смена страницы: чистим очередь, скроллим вверх, ставим заголовок вкладки.
+  // Смена страницы: скроллим вверх, ставим заголовок вкладки.
+  // Файлы сохраняем, если они подходят новому инструменту, — иначе
+  // пользователь теряет очередь при каждом переходе по каталогу.
   useEffect(() => {
     if (route.name === "tool" && !tool) {
       window.location.hash = "#/";
       return;
     }
-    update([]);
+    if (
+      route.name === "tool" &&
+      tool &&
+      files.length &&
+      !files.every((f) => supports(tool, f))
+    ) {
+      update([]);
+      notify(
+        `Файлы не подходят для инструмента «${tool.title}» — список очищен`,
+      );
+    }
     write(false);
     inputText("");
     window.scrollTo({ top: 0 });
@@ -408,16 +420,8 @@ export default function App() {
         ) : (
           <section
             className="drop panel flex flex-col items-center justify-center text-center"
-            role="button"
-            tabIndex={0}
-            aria-label="Загрузить файлы: перетащите сюда, вставьте из буфера обмена или нажмите Enter"
+            aria-label="Загрузить файлы: перетащите сюда, вставьте из буфера обмена или нажмите кнопку «Выбрать файлы»"
             onClick={pick}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" || e.key === " ") {
-                e.preventDefault();
-                pick();
-              }
-            }}
           >
             <Artwork />
             <h2>Перетащите файлы сюда</h2>

@@ -96,6 +96,48 @@ function formatDuration(sec: number) {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
+/**
+ * Поле ввода секунд с локальным текстом: обычный value+parseFloat не даёт
+ * набрать «0.5» (ноль сразу превращается в пусто). Текст живёт в стейте,
+ * в настройки уходит число, при потере фокуса текст синхронизируется.
+ */
+function SecondsInput({
+  value,
+  onChange,
+  placeholder,
+  ariaLabel,
+}: {
+  value: number;
+  onChange: (n: number) => void;
+  placeholder?: string;
+  ariaLabel: string;
+}) {
+  const [text, setText] = useState(() => (value ? String(value) : ""));
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (document.activeElement !== inputRef.current)
+      setText(value ? String(value) : "");
+  }, [value]);
+  return (
+    <input
+      ref={inputRef}
+      type="number"
+      className="numInput"
+      min="0"
+      step="0.1"
+      value={text}
+      placeholder={placeholder}
+      aria-label={ariaLabel}
+      onChange={(e) => {
+        setText(e.target.value);
+        const n = parseFloat(e.target.value);
+        onChange(Number.isFinite(n) ? n : 0);
+      }}
+      onBlur={() => setText(value ? String(value) : "")}
+    />
+  );
+}
+
 function AudioInfoLine({ file }: { file: globalThis.File }) {
   const [info, setInfo] = useState<AudioInfo | null>(null);
   const [failed, setFailed] = useState(false);
@@ -114,18 +156,20 @@ function AudioInfoLine({ file }: { file: globalThis.File }) {
   }, [file]);
   if (failed) return null;
   if (!info) return <p className="hint">Читаем аудио…</p>;
-  const channels =
-    info.channels === 1
-      ? "моно"
-      : info.channels === 2
-        ? "стерео"
-        : `${info.channels} канала`;
-  return (
-    <p className="hint audioInfoLine">
-      Длительность: {formatDuration(info.duration)} · {channels} ·{" "}
-      {(info.sampleRate / 1000).toFixed(1).replace(".", ",")} кГц
-    </p>
-  );
+  const parts = [`Длительность: ${formatDuration(info.duration)}`];
+  if (info.channels > 0)
+    parts.push(
+      info.channels === 1
+        ? "моно"
+        : info.channels === 2
+          ? "стерео"
+          : `${info.channels} канала`,
+    );
+  if (info.sampleRate > 0)
+    parts.push(
+      `${(info.sampleRate / 1000).toFixed(1).replace(".", ",")} кГц`,
+    );
+  return <p className="hint audioInfoLine">{parts.join(" · ")}</p>;
 }
 
 function Preview({ file }: { file: globalThis.File }) {
@@ -213,12 +257,14 @@ export function Workspace({
     }
   }, [settings]);
 
-  const to = actions.includes(choice)
-      ? choice
-      : !tool && files.length === 1 && ext(files[0]) === "pdf"
-        ? "png"
-        : actions[0];
   const fromExt = files.length ? ext(files[0]) : "";
+  // По умолчанию выбираем первый формат, отличный от исходного
+  // (тот же формат доступен вручную, но не должен быть дефолтом).
+  const to = actions.includes(choice)
+    ? choice
+    : !tool && files.length === 1 && fromExt === "pdf"
+      ? "png"
+      : (actions.find((a) => a !== fromExt) ?? actions[0]);
   const isPhotoPdf = to === "pdf" && fromExt !== "docx";
   const isPdfRender = fromExt === "pdf" && (to === "png" || to === "jpg");
   const grouped = isPhotoPdf || to === "merge" || to === "zip";
@@ -236,9 +282,15 @@ export function Workspace({
   const showTransform =
     (["png", "jpg", "webp"].includes(to) && !isVideoFrame && !isQr) ||
     isPhotoPdf ||
-    to === "favicon";
+    to === "favicon" ||
+    to === "ico";
+  // Для favicon/ICO размеры фиксированы — селект «Размер» там не нужен.
   const showMaxSide =
-    showTransform || to === "compress" || isVideoGif || isVideoFrame || isQr;
+    (showTransform && to !== "favicon" && to !== "ico") ||
+    to === "compress" ||
+    isVideoGif ||
+    isVideoFrame ||
+    isQr;
 
   const reset = () => {
     setResults([]);
@@ -297,6 +349,13 @@ export function Workspace({
         notify(
           `Не удалось: ${failed.length}. Успешно: ${out.length}. Детали — под списком файлов.`,
         );
+      if (
+        to === "compress" &&
+        out.length &&
+        out.reduce((a, f) => a + f.size, 0) >=
+          files.reduce((a, f) => a + f.size, 0)
+      )
+        notify("Файл уже компактный — уменьшить не удалось, возвращаем оригинал");
       if (to === "base64" && out.length === 1) {
         if (out[0].size <= BASE64_PREVIEW_LIMIT) setCode(await out[0].text());
         else
@@ -647,32 +706,20 @@ export function Workspace({
               </label>
               <label>
                 Начало, сек{" "}
-                <input
-                  type="number"
-                  className="numInput"
-                  min="0"
-                  step="0.1"
-                  value={settings.trimStart || ""}
+                <SecondsInput
+                  value={settings.trimStart}
+                  onChange={(n) => set("trimStart", n)}
                   placeholder="0"
-                  aria-label="Начало обрезки в секундах"
-                  onChange={(e) =>
-                    set("trimStart", parseFloat(e.target.value) || 0)
-                  }
+                  ariaLabel="Начало обрезки в секундах"
                 />
               </label>
               <label>
                 Конец, сек{" "}
-                <input
-                  type="number"
-                  className="numInput"
-                  min="0"
-                  step="0.1"
-                  value={settings.trimEnd || ""}
+                <SecondsInput
+                  value={settings.trimEnd}
+                  onChange={(n) => set("trimEnd", n)}
                   placeholder="конец файла"
-                  aria-label="Конец обрезки в секундах"
-                  onChange={(e) =>
-                    set("trimEnd", parseFloat(e.target.value) || 0)
-                  }
+                  ariaLabel="Конец обрезки в секундах"
                 />
               </label>
             </>
@@ -714,17 +761,11 @@ export function Workspace({
           {isVideoFrame && (
             <label>
               Момент кадра, сек{" "}
-              <input
-                type="number"
-                className="numInput"
-                min="0"
-                step="0.1"
-                value={settings.trimStart || ""}
+              <SecondsInput
+                value={settings.trimStart}
+                onChange={(n) => set("trimStart", n)}
                 placeholder="¼ ролика"
-                aria-label="Момент кадра в секундах"
-                onChange={(e) =>
-                  set("trimStart", parseFloat(e.target.value) || 0)
-                }
+                ariaLabel="Момент кадра в секундах"
               />
             </label>
           )}
@@ -750,6 +791,13 @@ export function Workspace({
             больших размеров берите 2048 px или SVG — он бесконечного качества.
           </p>
         )}
+        {isVideoFrame && (
+          <p className="hint">
+            Кадр берётся из указанного момента (по умолчанию — четверть
+            ролика). Размер по умолчанию — до 1280 px, больше можно задать
+            в «Размере».
+          </p>
+        )}
 
         {isPhotoPdf && (
           <p className="hint">
@@ -763,6 +811,20 @@ export function Workspace({
             Если с первого раза файл не уменьшился, пробуем ещё раз с качеством 75%
             и 60%. Заданный размер задаёт ограничение длинной стороны.
           </p>
+        )}
+
+        {errors.length > 0 && (
+          <div className="errorBox" role="alert">
+            <CircleAlert size={19} className="shrink-0" />
+            <div>
+              <strong>Не удалось обработать: {errors.length}</strong>
+              <ul>
+                {errors.map((err) => (
+                  <li key={err}>{err}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
         )}
 
         {!results.length ? (
@@ -799,20 +861,6 @@ export function Workspace({
                 )}
               </small>
             </div>
-
-            {errors.length > 0 && (
-              <div className="errorBox" role="alert">
-                <CircleAlert size={19} className="shrink-0" />
-                <div>
-                  <strong>Не удалось обработать: {errors.length}</strong>
-                  <ul>
-                    {errors.map((err) => (
-                      <li key={err}>{err}</li>
-                    ))}
-                  </ul>
-                </div>
-              </div>
-            )}
 
             {code && (
               <div className="mb-3">

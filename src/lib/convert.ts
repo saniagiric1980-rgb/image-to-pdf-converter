@@ -29,7 +29,7 @@ export async function convert(
       splitEach: s.splitEach,
     });
   if (to === "compress") return compress(f, s, progress);
-  if (to === "base64" || to === "favicon" || to === "ico") return icons(f, to);
+  if (to === "base64" || to === "favicon" || to === "ico") return icons(f, to, s);
 
   // Видео: GIF целиком или один кадр
   if (to === "gif" && VIDEO_EXTS.includes(from)) return videoGif(f, s, progress);

@@ -329,14 +329,18 @@ export const options = (files: File[], tool?: ToolDef) =>
             const allowed = NOTATION_PAIRS[ext(files[0])] ?? [];
             return t.output.split(" ").filter((o) => allowed.includes(o));
           }
-          return t.output
-            .split(" ")
-            .filter(
-              (o) =>
-                !files.length ||
-                !files.every((f) => ext(f) === o) ||
-                o === "zip",
-            );
+          const outputs = t.output.split(" ");
+          // В ручном режиме (выбран конкретный инструмент) тот же формат
+          // на выходе разрешён: поворот JPG в JPG, обрезка MP3 в MP3,
+          // пересборка таблицы в XLSX и т.д. Фильтр «не тот же формат»
+          // нужен только в авто-режиме главной страницы.
+          if (tool) return outputs;
+          return outputs.filter(
+            (o) =>
+              !files.length ||
+              !files.every((f) => ext(f) === o) ||
+              o === "zip",
+          );
         }),
     ),
   );
