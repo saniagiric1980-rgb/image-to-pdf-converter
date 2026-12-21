@@ -13,21 +13,21 @@ export async function tables(file: File, to: string) {
 
   if (from === "json") {
     if (file.size > MAX_TEXT_BYTES)
-      throw Error("JSON слишком большой (больше 50 МБ)");
+      throw Error("That JSON is too large (over 50 MB)");
     const data: unknown = JSON.parse(await file.text());
     if (!Array.isArray(data) || !data.length)
-      throw Error("JSON должен содержать массив объектов или массив строк");
+      throw Error("JSON must be an array of objects or an array of rows");
     if (data.every((r) => Array.isArray(r))) {
       sheet = X.utils.aoa_to_sheet(data as unknown[][]);
     } else if (data.every(isPlainObject)) {
       sheet = X.utils.json_to_sheet(data as Record<string, unknown>[]);
     } else {
-      throw Error("JSON: элементы массива должны быть все объектами или все массивами");
+      throw Error("JSON: array items must be all objects or all arrays");
     }
   } else {
     const isText = from === "csv" || from === "tsv";
     if (isText && file.size > MAX_TEXT_BYTES)
-      throw Error("Файл слишком большой для таблицы (больше 50 МБ)");
+      throw Error("The file is too large for a table (over 50 MB)");
     const book = isText
       ? X.read(await file.text(), { type: "string" })
       : X.read(await file.arrayBuffer(), {
@@ -35,11 +35,11 @@ export async function tables(file: File, to: string) {
           sheetRows: to === "preview" ? 10 : 0,
         });
     const firstSheet = book.SheetNames[0];
-    if (!firstSheet) throw Error("В файле нет листов");
+    if (!firstSheet) throw Error("The file has no sheets");
     sheet = book.Sheets[firstSheet];
   }
 
-  if (!sheet?.["!ref"]) throw Error("Таблица пуста");
+  if (!sheet?.["!ref"]) throw Error("The table is empty");
 
   if (to === "preview") {
     const rows = X.utils.sheet_to_json(sheet, {
@@ -47,12 +47,12 @@ export async function tables(file: File, to: string) {
       raw: false,
       defval: "",
     }) as string[][];
-    // Не рендерим бесконечно широкие таблицы в предпросмотр.
+    // Don't render infinitely wide tables into the preview.
     return rows.slice(0, 10).map((r) => r.slice(0, 20));
   }
 
   const book = X.utils.book_new();
-  X.utils.book_append_sheet(book, sheet, "Лист1");
+  X.utils.book_append_sheet(book, sheet, "Sheet1");
   const data =
     to === "csv"
       ? "\ufeff" + X.utils.sheet_to_csv(sheet)

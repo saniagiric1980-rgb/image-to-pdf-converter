@@ -3,10 +3,10 @@ import source from "pdfjs-dist/build/pdf.worker.min.mjs?raw";
 import { encode } from "./images";
 import { extForMime, stem, type Settings, type Progress } from "../catalog";
 
-/** Потолок пикселей одной страницы — защита от OOM на огромных PDF. */
+/** Per-page pixel cap — OOM protection on huge PDFs. */
 const MAX_PIXELS = 25_000_000;
 
-/** Один раз поднимает воркер pdf.js (общий для рендера и извлечения текста). */
+/** Spins up the pdf.js worker once (shared by rendering and text extraction). */
 export function ensurePdfWorker() {
   if (!GlobalWorkerOptions.workerSrc)
     GlobalWorkerOptions.workerSrc = URL.createObjectURL(
@@ -29,7 +29,7 @@ export async function render(
   try {
     const doc = await loading.promise;
     const files: File[] = [];
-    // DPI → масштаб: 72 DPI = 1pt. По умолчанию 200 DPI.
+    // DPI → scale: 72 DPI = 1pt. Default 200 DPI.
     const baseScale = (settings.dpi || 200) / 72;
     for (let i = 1; i <= doc.numPages; i++) {
       const page = await doc.getPage(i);
@@ -66,7 +66,7 @@ export async function render(
   } catch (e) {
     const msg = String((e as Error)?.message ?? e);
     if (/password|encrypted/i.test(msg))
-      throw Error("Файл защищён паролем. Снимите защиту и повторите.");
+      throw Error("This file is password-protected. Remove the protection and try again.");
     throw e;
   } finally {
     await loading.destroy();

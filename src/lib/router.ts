@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 
 /**
- * Мини-роутер на hash: каждая страница — свой URL (#/tool/audio, #/faq…).
- * Работает на любом статическом хостинге и в одном файле, кнопки
- * «назад/вперёд» браузера переключают страницы как обычно.
+ * Mini hash router: every page has its own URL (#/tool/audio, #/faq…).
+ * Works on any static hosting and in a single file; the browser
+ * back/forward buttons switch pages as usual.
  */
 export type Route =
   | { name: "home" }
@@ -14,7 +14,7 @@ const PAGE_IDS = ["faq", "privacy", "terms", "about"];
 
 export function parseHash(hash: string = window.location.hash): Route {
   const clean = hash.replace(/^#/, "").replace(/^\//, "");
-  // decodeURIComponent падает на кривых % — не роняем всё приложение.
+  // decodeURIComponent throws on malformed % — don't crash the whole app.
   const parts = clean.split("/").filter(Boolean).map((p) => {
     try {
       return decodeURIComponent(p);

@@ -34,7 +34,7 @@ import { AdSense } from "./components/AdSense";
 import { ADSENSE_SLOTS } from "./adsense.config";
 
 const PAGE_TITLES: Record<string, string> = {
-  faq: "Частые вопросы",
+  faq: "Frequently Asked Questions",
   privacy: INFO_PAGES.privacy.title,
   terms: INFO_PAGES.terms.title,
   about: INFO_PAGES.about.title,
@@ -69,13 +69,13 @@ export default function App() {
     try {
       localStorage.setItem("forma-theme", dark ? "dark" : "light");
     } catch {
-      // игнорируем приватный режим
+      // ignore private mode
     }
   }, [dark]);
 
-  // Смена страницы: скроллим вверх, ставим заголовок вкладки.
-  // Файлы сохраняем, если они подходят новому инструменту, — иначе
-  // пользователь теряет очередь при каждом переходе по каталогу.
+  // On page change: scroll to top, set the tab title.
+  // Files are kept if they fit the new tool — otherwise the user
+  // would lose the queue on every catalog navigation.
   useEffect(() => {
     if (route.name === "tool" && !tool) {
       window.location.hash = "#/";
@@ -89,7 +89,7 @@ export default function App() {
     ) {
       update([]);
       notify(
-        `Файлы не подходят для инструмента «${tool.title}» — список очищен`,
+        `"Files don't fit the "${tool.title}" tool — the list was cleared`,
       );
     }
     write(false);
@@ -97,10 +97,10 @@ export default function App() {
     window.scrollTo({ top: 0 });
     document.title =
       route.name === "tool" && tool
-        ? `${tool.title} онлайн — Forma`
+        ? `${tool.title} online — Forma`
         : route.name === "page"
           ? `${PAGE_TITLES[route.id] ?? "Forma"} — Forma`
-          : "Forma — конвертер файлов онлайн: изображения в PDF, Word в PDF, таблицы и архивы";
+          : "Forma — online file converter: images to PDF, Word to PDF, tables and archives";
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route]);
 
@@ -111,7 +111,11 @@ export default function App() {
   }
 
   function add(batch: File[]) {
-    if (busy || !batch.length) return;
+    if (!batch.length) return;
+    if (busy) {
+      notify("Wait for processing to finish, then add files");
+      return;
+    }
     const accepted: File[] = [];
     const problems: string[] = [];
     let totalBytes = files.reduce((a, f) => a + f.size, 0);
@@ -124,23 +128,23 @@ export default function App() {
       );
     for (const f of batch) {
       if (tool && !supports(tool, f)) {
-        problems.push(`«${f.name}» — неподходящий формат`);
+        problems.push(`"${f.name}" — wrong format`);
         continue;
       }
       if (f.size > MAX_FILE_BYTES) {
-        problems.push(`«${f.name}» — больше 512 МБ, файл слишком большой`);
+        problems.push(`"${f.name}" — larger than 512 MB, the file is too big`);
         continue;
       }
       if (files.length + accepted.length >= MAX_FILES) {
-        problems.push(`Максимум ${MAX_FILES} файлов за раз`);
+        problems.push(`Maximum ${MAX_FILES} files at a time`);
         continue;
       }
       if (totalBytes + f.size > MAX_TOTAL_BYTES) {
-        problems.push(`«${f.name}» — суммарный объём больше 2 ГБ`);
+        problems.push(`"${f.name}" — total size over 2 GB`);
         continue;
       }
       if (duplicate(f)) {
-        problems.push(`«${f.name}» — уже добавлен`);
+        problems.push(`"${f.name}" — already added`);
         continue;
       }
       accepted.push(f);
@@ -154,12 +158,12 @@ export default function App() {
     if (problems.length) {
       const shown = problems.slice(0, 3).join("\n");
       const rest =
-        problems.length > 3 ? `\n…и ещё ${problems.length - 3}` : "";
+        problems.length > 3 ? `"\n…and ${problems.length - 3} more"` : "";
       notify(shown + rest);
     }
   }
 
-  // Вставка файлов из буфера обмена (Ctrl+V) — удобно для скриншотов.
+  // Paste files from the clipboard (Ctrl+V) — handy for screenshots.
   useEffect(() => {
     const onPaste = (e: ClipboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -198,23 +202,23 @@ export default function App() {
   const features = [
     {
       icon: LockKeyhole,
-      title: "Приватно по умолчанию",
-      text: "Файлы обрабатываются в браузере и никуда не отправляются. Закрыли вкладку — следов не осталось.",
+      title: "Private by default",
+      text: "Files are processed in your browser and never sent anywhere. Close the tab — no trace remains.",
     },
     {
       icon: Zap,
-      title: "Быстро, без очереди",
-      text: "Нет серверной обработки и ожидания: конвертация начинается сразу и не зависит от скорости сети.",
+      title: "Fast, with no queue",
+      text: "No server processing and no waiting: conversion starts instantly and doesn't depend on your network speed.",
     },
     {
       icon: Images,
-      title: "Качество без потерь где возможно",
-      text: "Оригинальные JPG и PNG встраиваются в PDF байт-в-байт, а PDF в картинки рендерится до 300 DPI.",
+      title: "Lossless quality where possible",
+      text: "Original JPG and PNG files are embedded into PDFs byte for byte, and PDFs are rendered to images at up to 300 DPI.",
     },
     {
       icon: FileDown,
-      title: "Без водяных знаков",
-      text: "Никаких логотипов на ваших документах, лимитов «3 файла в день» и обязательной регистрации.",
+      title: "No watermarks",
+      text: "No logos stamped on your documents, no “3 files a day” limits and no mandatory sign-up.",
     },
   ];
 
@@ -243,11 +247,11 @@ export default function App() {
             ?.scrollIntoView({ behavior: "smooth" })
         }
       >
-        Перейти к содержимому
+        Skip to content
       </button>
       <header>
-        <nav className="flex items-center justify-between" aria-label="Основная навигация">
-          <a className="brand flex items-center" href="#/" aria-label="Forma — на главную">
+        <nav className="flex items-center justify-between" aria-label="Main navigation">
+          <a className="brand flex items-center" href="#/" aria-label="Forma — home">
             <span>
               <Layers size={25} strokeWidth={2.4} />
             </span>
@@ -256,29 +260,29 @@ export default function App() {
           <div className="flex items-center gap-5">
             <div className="mainNav">
               <a href="#/" aria-current={route.name === "home" ? "page" : undefined}>
-                Главная
+                Home
               </a>
               <a href={hrefPage("faq")} aria-current={pageId === "faq" ? "page" : undefined}>
                 FAQ
               </a>
               <a href={hrefPage("about")} aria-current={pageId === "about" ? "page" : undefined}>
-                О проекте
+                About
               </a>
             </div>
             <button
               type="button"
               className="help flex items-center gap-2"
-              aria-label="Как это работает"
+              aria-label="How it works"
               onClick={() => help.current?.showModal()}
             >
               <CircleHelp size={18} />
-              <span>Как это работает</span>
+              <span>How it works</span>
             </button>
             <div className="divider" />
             <button
               type="button"
               className="theme"
-              aria-label={dark ? "Светлая тема" : "Тёмная тема"}
+              aria-label={dark ? "Light theme" : "Dark theme"}
               onClick={() => setDark(!dark)}
             >
               {dark ? <Sun size={20} /> : <Moon size={20} />}
@@ -303,7 +307,7 @@ export default function App() {
           <div className="flex justify-between mb-6 text-sm">
             <a className="link flex gap-2 items-center" href="#/">
               <ArrowLeft size={16} />
-              Все инструменты
+              All tools
             </a>
             {hasFiles && (
               <button
@@ -312,7 +316,7 @@ export default function App() {
                 disabled={busy}
                 onClick={() => update([])}
               >
-                Очистить
+                Clear
               </button>
             )}
           </div>
@@ -321,20 +325,20 @@ export default function App() {
         {!pageId && (
           <div className="intro text-center">
             <h1>
-              {tool?.title || "Конвертер файлов"}
+              {tool?.title || "File Converter"}
               <span>.</span>
             </h1>
             <p>
               {tool
                 ? tool.description
-                : "Конвертируйте документы, изображения, музыку и видео прямо в браузере — без загрузки на сервер, водяных знаков и регистрации"}
+                : "Convert documents, images, music and video right in your browser — no server uploads, watermarks or sign-up"}
             </p>
             {!tool && (
-              <div className="badges" aria-label="Преимущества">
-                <span>Без сервера</span>
-                <span>Без водяных знаков</span>
-                <span>Без лимитов</span>
-                <span>Ctrl+V — вставить файлы</span>
+              <div className="badges" aria-label="Benefits">
+                <span>No server</span>
+                <span>No watermarks</span>
+                <span>No limits</span>
+                <span>Ctrl+V — paste files</span>
               </div>
             )}
           </div>
@@ -343,7 +347,7 @@ export default function App() {
         {pageId ? (
           <section className="panel pageWrap">
             <a className="link backLink flex gap-2 items-center" href="#/">
-              <ArrowLeft size={16} /> На главную
+              <ArrowLeft size={16} /> Back to home
             </a>
             <h1>{PAGE_TITLES[pageId]}</h1>
             {pageId === "faq" ? (
@@ -371,27 +375,27 @@ export default function App() {
               rows={8}
               placeholder={
                 tool?.id === "qr"
-                  ? "Вставьте ссылку или текст для QR-кода…"
-                  : "Введите или вставьте текст…"
+                  ? "Paste a link or text for a QR code…"
+                  : "Type or paste text…"
               }
               value={content}
               onChange={(e) => inputText(e.target.value)}
-              aria-label="Текст документа"
+              aria-label="Document text"
               autoFocus
             />
             <small>
-              {content.length.toLocaleString("ru-RU")} символов
+              {content.length.toLocaleString("en-US")} characters
             </small>
             <div className="settings mt-4">
               {!manualText || tool?.id === "text" ? (
                 <label>
-                  Формат{" "}
+                  Format{" "}
                   <select
-                    aria-label="Формат текста"
+                    aria-label="Text format"
                     value={format}
                     onChange={(e) => pickFormat(e.target.value)}
                   >
-                    <option value="txt">Текст</option>
+                    <option value="txt">Text</option>
                     <option value="md">Markdown</option>
                     <option value="html">HTML</option>
                   </select>
@@ -405,28 +409,28 @@ export default function App() {
                   add([
                     new File(
                       [content],
-                      tool?.id === "qr" ? "qr-text.txt" : "Документ." + format,
+                      tool?.id === "qr" ? "qr-text.txt" : "Document." + format,
                     ),
                   ])
                 }
               >
-                Продолжить
+                Continue
               </button>
               <button type="button" className="ghost" onClick={() => write(false)}>
-                Отмена
+                Cancel
               </button>
             </div>
           </section>
         ) : (
           <section
             className="drop panel flex flex-col items-center justify-center text-center"
-            aria-label="Загрузить файлы: перетащите сюда, вставьте из буфера обмена или нажмите кнопку «Выбрать файлы»"
+            aria-label="Upload files: drag them here, paste from the clipboard, or click the Select files button"
             onClick={pick}
           >
             <Artwork />
-            <h2>Перетащите файлы сюда</h2>
+            <h2>Drag files here</h2>
             <p className="dropHint">
-              или вставьте из буфера обмена — Ctrl+V
+              or paste from the clipboard — Ctrl+V
             </p>
             <button
               type="button"
@@ -437,7 +441,7 @@ export default function App() {
               }}
             >
               <Upload size={20} strokeWidth={2.2} />
-              Выбрать файлы
+              Select files
             </button>
             {manualText ? (
               <button
@@ -449,19 +453,19 @@ export default function App() {
                 }}
               >
                 <PenLine size={15} />
-                Ввести текст вручную
+                Type text manually
               </button>
             ) : (
               <div className="privacy">
                 <LockKeyhole size={15} />
-                Файлы не покидают ваше устройство
+                Files never leave your device
               </div>
             )}
             {tool && (
               <small className="dropFormats">
-                Разрешённые форматы:{" "}
+                Allowed formats:{" "}
                 {tool.input === "*"
-                  ? "любые файлы"
+                  ? "any files"
                   : tool.input.toUpperCase().replace(/ /g, ", ")}
               </small>
             )}
@@ -476,18 +480,18 @@ export default function App() {
           <>
             <section className="catalog">
               <div className="filters flex items-center justify-between flex-wrap gap-3">
-                <h2>Инструменты</h2>
+                <h2>Tools</h2>
                 <div className="searchBox">
                   <Search size={16} aria-hidden="true" />
                   <input
                     type="search"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
-                    placeholder="Поиск инструмента…"
-                    aria-label="Поиск инструмента"
+                    placeholder="Search tools…"
+                    aria-label="Search tool"
                   />
                 </div>
-                <div className="tabs flex" role="group" aria-label="Категории">
+                <div className="tabs flex" role="group" aria-label="Categories">
                   {categories.map((c, i) => (
                     <button
                       type="button"
@@ -502,8 +506,8 @@ export default function App() {
               </div>
               {visibleTools.length === 0 ? (
                 <p className="emptyTools panel">
-                  Ничего не нашлось по запросу «{query}». Попробуйте другое слово,
-                  например «PDF» или «музыку».
+                  No tools found for “{query}”. Try another word,
+                  like “PDF” or “music”.
                 </p>
               ) : (
                 <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
@@ -536,7 +540,7 @@ export default function App() {
             />
 
             <section className="featuresSection">
-              <h2>Почему Forma</h2>
+              <h2>Why Forma</h2>
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
                 {features.map((feat) => {
                   const Icon = feat.icon;
@@ -556,7 +560,7 @@ export default function App() {
             <AdSense slot={ADSENSE_SLOTS.HOME_RECTANGLE} format="rectangle" />
 
             <section className="faqSection">
-              <h2>Частые вопросы</h2>
+              <h2>Frequently Asked Questions</h2>
               {FAQ_ITEMS.slice(0, 5).map(([question, answer]) => (
                 <details className="faq panel" key={question}>
                   <summary>{question}</summary>
@@ -565,7 +569,7 @@ export default function App() {
               ))}
               <p className="faqMore">
                 <a className="link" href={hrefPage("faq")}>
-                  Все вопросы и ответы →
+                  All questions and answers →
                 </a>
               </p>
             </section>
@@ -575,20 +579,20 @@ export default function App() {
         <footer>
           <span className="footerNote">
             <ShieldCheck size={16} />
-            Локальная обработка без загрузки на сервер · © {new Date().getFullYear()} Forma
+            Local processing — nothing is uploaded to a server · © {new Date().getFullYear()} Forma
           </span>
-          <nav className="footerLinks" aria-label="Служебные страницы">
-            <a href={hrefPage("about")}>О проекте</a>
+          <nav className="footerLinks" aria-label="Service pages">
+            <a href={hrefPage("about")}>About</a>
             <a href={hrefPage("faq")}>FAQ</a>
-            <a href={hrefPage("privacy")}>Конфиденциальность</a>
-            <a href={hrefPage("terms")}>Условия использования</a>
+            <a href={hrefPage("privacy")}>Privacy</a>
+            <a href={hrefPage("terms")}>Terms of Use</a>
           </nav>
         </footer>
       </main>
 
       {over && (
         <div className="overlay" aria-hidden="true">
-          Отпустите файлы здесь
+          Drop files here
         </div>
       )}
       {toast && (
@@ -596,7 +600,7 @@ export default function App() {
           <span style={{ whiteSpace: "pre-line" }}>{toast}</span>
           <button
             type="button"
-            aria-label="Закрыть уведомление"
+            aria-label="Close notification"
             onClick={() => message("")}
           >
             <X size={17} />
@@ -613,20 +617,20 @@ export default function App() {
       >
         <div className="p-7">
           <div className="flex items-center justify-between mb-6">
-            <h2>Как это работает</h2>
+            <h2>How it works</h2>
             <button
               type="button"
-              aria-label="Закрыть"
+              aria-label="Close"
               onClick={() => help.current?.close()}
             >
               <X />
             </button>
           </div>
           {[
-            "Перетащите файлы на страницу, вставьте их из буфера обмена (Ctrl+V) или выберите инструмент в каталоге.",
-            "Настройте результат: формат, качество, размер страницы, поворот и другие параметры — они запомнятся на этом устройстве.",
-            "Запустите обработку и скачайте результат отдельно или одним ZIP-архивом.",
-            "Всё происходит на вашем устройстве, файлы никуда не отправляются. После закрытия вкладки очередь исчезнет.",
+            "Drag files onto the page, paste them from the clipboard (Ctrl+V), or pick a tool from the catalog.",
+            "Set up the result: format, quality, page size, rotation and other options — they will be remembered on this device.",
+            "Run the conversion and download the result separately or as a single ZIP archive.",
+            "Everything happens on your device and files are never sent anywhere. Closing the tab clears the queue.",
           ].map((s) => (
             <p key={s} className="flex gap-3 my-4">
               <Check className="shrink-0" color="#ff651e" size={19} />

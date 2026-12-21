@@ -37,12 +37,12 @@ eq("ext tar.gz", ext(F("a.tar.gz")), "gz");
 eq("stem tar.gz", stem(F("a.tar.gz")), "a");
 eq("stem simple", stem(F("a.jpg")), "a");
 eq("stem no ext", stem(F("README")), "README");
-eq("size 0", size(0), "0 Б");
-eq("size bytes", size(512), "512 Б");
-eq("size KB", size(1536), "1,5 КБ");
-eq("size MB", size(2 * 1048576), "2 МБ");
-eq("size GB", size(2 * 1073741824), "2 ГБ");
-eq("size NaN", size(NaN), "0 Б");
+eq("size 0", size(0), "0 B");
+eq("size bytes", size(512), "512 B");
+eq("size KB", size(1536), "1.5 KB");
+eq("size MB", size(2 * 1048576), "2 MB");
+eq("size GB", size(2 * 1073741824), "2 GB");
+eq("size NaN", size(NaN), "0 B");
 
 console.log("supports / acceptFor");
 const images = tools.find((t) => t.id === "images")!;

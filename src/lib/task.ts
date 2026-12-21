@@ -27,13 +27,13 @@ export function task<T = File[]>(
     };
     const timer = window.setTimeout(() => {
       finish(() =>
-        reject(Error("Обработка заняла слишком долго. Попробуйте меньший файл.")),
+        reject(Error("Processing took too long. Try a smaller file.")),
       );
     }, TIMEOUT_MS);
     worker.onerror = (e) => {
       const msg = (e as ErrorEvent)?.message;
       finish(() =>
-        reject(Error(msg || "Не удалось обработать файл")),
+        reject(Error(msg || "Couldn't process the file")),
       );
     };
     worker.onmessage = ({ data }) => {

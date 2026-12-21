@@ -2,14 +2,14 @@ import JSZip from "jszip";
 import { ext, type Progress } from "../catalog";
 
 const MAX_UNPACKED = 512 * 1024 * 1024;
-// Уже сжатые форматы нет смысла пережимать DEFLATE — бережём время.
+// Pre-compressed formats don't need DEFLATE again — saves time.
 const STORE_EXTS = new Set([
   "jpg", "png", "webp", "gif", "avif", "mp4", "zip", "pdf", "docx",
   "xlsx", "mp3", "wav", "gz",
 ]);
 
 function safeName(name: string): string {
-  // Плоские имена: без путей — это заодно защита от Zip Slip.
+  // Flat names: no paths — which also guards against Zip Slip.
   const flat = name.replace(/[\\/]+/g, "_").replace(/^_+/, "") || "file";
   return flat;
 }
@@ -36,18 +36,18 @@ export async function archive(
 ) {
   const zip = new JSZip();
   if (unpack) {
-    if (!files.length) throw Error("Нет файла архива");
+    if (!files.length) throw Error("No archive file");
     await zip.loadAsync(await files[0].arrayBuffer());
     const entries = Object.values(zip.files).filter((e) => !e.dir);
-    if (!entries.length) throw Error("Архив пуст");
+    if (!entries.length) throw Error("The archive is empty");
 
-    // Предварительная проверка размера по заголовкам — до распаковки.
+    // Pre-check the size from headers — before unpacking.
     let declared = 0;
     for (const e of entries) {
       declared += Number((e as { _data?: { uncompressedSize?: number } })._data?.uncompressedSize ?? 0);
     }
     if (declared > MAX_UNPACKED)
-      throw Error("Размер распакованных файлов превышает 512 МБ");
+      throw Error("The unpacked files exceed 512 MB");
 
     const results: File[] = [];
     const used = new Set<string>();
@@ -57,18 +57,18 @@ export async function archive(
       try {
         blob = await e.async("blob");
       } catch {
-        throw Error(`Повреждён файл в архиве: ${e.name}`);
+        throw Error(`Corrupted file inside the archive: ${e.name}`);
       }
       total += blob.size;
       if (total > MAX_UNPACKED)
-        throw Error("Размер распакованных файлов превышает 512 МБ");
+        throw Error("The unpacked files exceed 512 MB");
       results.push(new File([blob], dedupe(used, safeName(e.name))));
       progress(((i + 1) * 100) / entries.length);
     }
     return results;
   }
 
-  if (!files.length) throw Error("Нет файлов для архива");
+  if (!files.length) throw Error("No files to archive");
   const used = new Set<string>();
   for (const [i, f] of files.entries()) {
     const name = dedupe(used, f.name);

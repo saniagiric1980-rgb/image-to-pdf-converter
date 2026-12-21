@@ -9,8 +9,8 @@ interface TextItem {
 }
 
 /**
- * PDF → DOCX по текстовому слою: строки собираются по флагам hasEOL,
- * страницы разделяются разрывами. Сканы без текста честно отклоняем.
+ * PDF → DOCX via the text layer: lines are collected by hasEOL flags,
+ * pages are separated by breaks. Scans without text are honestly rejected.
  */
 export async function pdfToTextDocx(
   file: File,
@@ -42,13 +42,13 @@ export async function pdfToTextDocx(
         line += item.str;
         if (item.hasEOL) flush(false);
       }
-      flush(p > 1); // первая строка следующей страницы — с разрывом страницы
+      flush(p > 1); // first line of the next page — with a page break
       page.cleanup();
       progress((p / doc.numPages) * 100);
     }
     if (!anyText)
       throw Error(
-        "В этом PDF нет текстового слоя — это скан или картинки. Используйте инструмент «PDF в изображения».",
+        "This PDF has no text layer — it's a scan or images. Use the PDF to Images tool.",
       );
     const blob = await Packer.toBlob(
       new Document({ title: stem(file), sections: [{ children }] }),
@@ -57,7 +57,7 @@ export async function pdfToTextDocx(
   } catch (e) {
     const msg = String((e as Error)?.message ?? e);
     if (/password|encrypted/i.test(msg))
-      throw Error("Файл защищён паролем. Снимите защиту и повторите.");
+      throw Error("This file is password-protected. Remove the protection and try again.");
     throw e;
   } finally {
     await loading.destroy();

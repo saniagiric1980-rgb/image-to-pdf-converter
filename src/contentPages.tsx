@@ -4,86 +4,87 @@ export type InfoKind = "privacy" | "terms" | "about";
 
 export const INFO_PAGES: Record<InfoKind, { title: string; body: ReactNode }> = {
   privacy: {
-    title: "Политика конфиденциальности",
+    title: "Privacy Policy",
     body: (
       <>
         <p>
-          <strong>Ваши файлы не загружаются на сервер.</strong> Все операции —
-          конвертация документов, изображений, аудио, видео и архивов —
-          выполняются локально в вашем браузере. Мы не получаем, не храним и не
-          передаём содержимое ваших файлов.
+          <strong>Your files are never uploaded to a server.</strong> All
+          operations — converting documents, images, audio, video and
+          archives — run locally in your browser. We never receive, store or
+          transmit the contents of your files.
         </p>
         <p>
-          На вашем устройстве сохраняются только служебные настройки: выбранная
-          тема оформления и параметры конвертации (localStorage браузера). Эти
-          данные не отправляются нам и удаляются очисткой данных сайта в
-          браузере.
+          Only service settings are stored on your device: your chosen theme
+          and conversion options (in the browser's localStorage). This data
+          is never sent to us and can be erased by clearing the site data in
+          your browser.
         </p>
         <p>
-          На сайте может показываться реклама Google AdSense. Google и его
-          партнёры могут использовать файлы cookie и рекламные идентификаторы,
-          чтобы показывать объявления с учётом ваших посещений этого и других
-          сайтов, а также измерять эффективность рекламы. Персонализацию рекламы
-          можно отключить в настройках рекламодателя:{" "}
+          This site may display Google AdSense advertisements. Google and its
+          partners may use cookies and advertising identifiers to show ads
+          based on your visits to this and other websites, and to measure ad
+          performance. You can turn off ad personalization in the advertiser
+          settings:{" "}
           <a href="https://myadcenter.google.com" target="_blank" rel="noreferrer">
             myadcenter.google.com
           </a>{" "}
-          и узнать больше на странице{" "}
+          and learn more on the page{" "}
           <a
             href="https://policies.google.com/technologies/ads"
             target="_blank"
             rel="noreferrer"
           >
-            «Как Google использует данные»
+            “How Google uses data”
           </a>
           .
         </p>
         <p>
-          Если вы добавили на сайт свою аналитику или иные сервисы, опишите их
-          здесь. Вопросы по конфиденциальности направляйте владельцу сайта по
-          контактам, указанным в разделе «О проекте».
+          If you add your own analytics or other services to the site,
+          describe them here. Privacy questions can be sent to the site owner
+          using the contact details in the “About” section.
         </p>
       </>
     ),
   },
   terms: {
-    title: "Условия использования",
+    title: "Terms of Use",
     body: (
       <>
         <p>
-          Сервис предоставляется «как есть», бесплатно и без гарантий непрерывной
-          работы. Конвертация выполняется вашим браузером, поэтому результат
-          зависит от формата исходного файла и возможностей устройства.
+          The service is provided “as is”, free of charge and without any
+          guarantee of uninterrupted operation. Conversion runs in your
+          browser, so the result depends on the source file format and your
+          device's capabilities.
         </p>
         <p>
-          Вы несёте ответственность за файлы, которые обрабатываете, и за
-          соблюдение прав на них. Не используйте сервис для материалов,
-          запрещённых законом.
+          You are responsible for the files you process and for having the
+          rights to them. Do not use the service for material that is
+          prohibited by law.
         </p>
         <p>
-          Для отдельных форматов есть технические ограничения: браузеры не
-          открывают HEIC во всех системах, а очень большие файлы могут исчерпать
-          память вкладки. В таких случаях сервис сообщает об ошибке и предлагает
-          альтернативу.
+          Some formats have technical limits: browsers don't open HEIC on
+          every system, and very large files may run out of tab memory. In
+          such cases the service reports an error and suggests an
+          alternative.
         </p>
       </>
     ),
   },
   about: {
-    title: "О проекте",
+    title: "About",
     body: (
       <>
         <p>
-          Forma — бесплатный конвертер файлов, который работает полностью на
-          вашем устройстве: изображения в PDF, Word в PDF, PDF в Word и
-          картинки, таблицы, музыка и видео в GIF, HTML и Markdown, архивы,
-          объединение и разделение PDF, QR-коды и другое — без загрузки файлов
-          на сервер, водяных знаков и обязательной регистрации.
+          Forma is a free file converter that runs entirely on your device:
+          images to PDF, Word to PDF, PDF to Word and images, tables, music
+          and video to GIF, HTML and Markdown, archives, merging and
+          splitting PDFs, QR codes and more — with no server uploads, no
+          watermarks and no mandatory registration.
         </p>
         <p>
-          Укажите здесь настоящие контакты владельца сайта (email или форму
-          обратной связи) — это также помогает при модерации рекламной сети
-          Google AdSense.
+          Put the site owner's real contact details here (email or a feedback
+          form) — this also helps with moderation by the Google AdSense
+          advertising network.
         </p>
       </>
     ),
@@ -92,39 +93,39 @@ export const INFO_PAGES: Record<InfoKind, { title: string; body: ReactNode }> = 
 
 export const FAQ_ITEMS: [string, ReactNode][] = [
   [
-    "Мои файлы загружаются на сервер?",
-    "Нет. Вся обработка происходит локально в вашем браузере на вашем устройстве. Интернет нужен только для загрузки самой страницы.",
+    "Are my files uploaded to a server?",
+    "No. All processing happens locally in your browser, on your device. You only need the internet to load the page itself.",
   ],
   [
-    "Сохраняются ли мои файлы после закрытия вкладки?",
-    "Нет, список файлов существует только в открытой вкладке. В браузере остаются лишь тема оформления и последние настройки конвертации.",
+    "Are my files kept after I close the tab?",
+    "No, the file list exists only in the open tab. Your browser keeps just the theme and your last conversion settings.",
   ],
   [
-    "Почему PDF из фото получился большим или маленьким?",
-    "Оригинальные JPG/PNG встраиваются без пережатия, поэтому размер близок к сумме исходных файлов. Если нужно компактнее — уменьшите качество или выберите ограничение стороны, например 1920 px.",
+    "Why did the PDF from photos turn out large or small?",
+    "Original JPG/PNG files are embedded without recompression, so the size is close to the sum of the source files. If you need it smaller, lower the quality or cap the image side, e.g. 1920 px.",
   ],
   [
-    "Не открывается фото с iPhone (HEIC). Что делать?",
-    "Chrome на Windows и Android не декодирует HEIC. Откройте фото в приложении «Фото» на iPhone и сохраните копию как JPG или сделайте скриншот.",
+    "My iPhone photo (HEIC) won't open. What should I do?",
+    "Chrome on Windows and Android can't decode HEIC. Open the photo in the Photos app on your iPhone and save a copy as JPG, or take a screenshot instead.",
   ],
   [
-    "Какие аудиоформаты поддерживаются?",
-    "На входе — MP3, WAV, OGG, M4A, FLAC и AAC (что именно откроет ваш браузер), на выходе — MP3 с битрейтом 128–320 кбит/с или WAV без потерь. Доступны обрезка по секундам, громкость, скорость, моно и показ длительности трека.",
+    "Which audio formats are supported?",
+    "Input: MP3, WAV, OGG, M4A, FLAC and AAC (whatever your browser can open). Output: MP3 at 128–320 kbps or lossless WAV. You can trim by seconds, adjust volume and speed, convert to mono, and see the track duration.",
   ],
   [
-    "Как сделать GIF из видео и почему он большой?",
-    "Видео в GIF берёт выбранные секунды с начала ролика; ширина по умолчанию 480 px. Чем длиннее GIF и выше частота кадров, тем больше файл — для соцсетей обычно хватает 3–5 секунд и 12 к/с. Из этого же инструмента можно вытащить один кадр картинкой.",
+    "How do I make a GIF from a video, and why is it so large?",
+    "The video-to-GIF tool takes the selected number of seconds from the start of the clip; the default width is 480 px. The longer the GIF and the higher the frame rate, the bigger the file — for social media, 3–5 seconds at 12 fps is usually enough. The same tool can also extract a single frame as an image.",
   ],
   [
-    "PDF в Word получился пустым. Почему?",
-    "Инструмент собирает DOCX по текстовому слою PDF. Если это скан или PDF из картинок, текста внутри нет — для таких файлов используйте «PDF в изображения», а для распознавания сканов нужны OCR-сервисы.",
+    "PDF to Word came out empty. Why?",
+    "This tool builds a DOCX from the PDF's text layer. If the PDF is a scan or made of images, there is no text inside — use “PDF to Images” for such files, and OCR services to recognize scans.",
   ],
   [
-    "HTML в PDF потерял картинки с внешних сайтов.",
-    "По соображениям приватности и безопасности внешние ресурсы при рендере не загружаются — в PDF попадут только встроенные в страницу картинки (data:) и локальный текст со стилями. Файлы со ссылками на картинки лучше открыть в браузере и распечатать в PDF (Ctrl+P).",
+    "HTML to PDF lost images from external sites.",
+    "For privacy and security, external resources are not loaded during rendering — only images embedded in the page (data:) and local text with styles make it into the PDF. For files with linked images, open them in a browser and print to PDF (Ctrl+P).",
   ],
   [
-    "Как отключить персонализированную рекламу?",
-    "В Политике конфиденциальности есть ссылки на настройки рекламодателя Google, где можно отключить персонализацию или запретить cookie рекламных партнёров.",
+    "How do I turn off personalized advertising?",
+    "The Privacy Policy links to Google's advertiser settings, where you can disable personalization or block cookies from advertising partners.",
   ],
 ];

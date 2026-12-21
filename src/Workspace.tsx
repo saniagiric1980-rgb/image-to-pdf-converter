@@ -53,13 +53,18 @@ function loadSettings(): Settings {
 }
 
 function friendlyError(e: unknown): string {
-  const msg = String((e as Error)?.message ?? e).replace(/^(Error: )+/, "");
-  if (/encrypt|password|парол/i.test(msg))
-    return "Файл защищён паролем. Снимите защиту и повторите.";
-  if (/449|decode|не смог открыть|unsupported/i.test(msg))
-    return "Браузер не смог открыть файл. Попробуйте другой формат (для HEIC с iPhone — сохраните как JPG).";
-  if (/[а-яё]/i.test(msg)) return msg;
-  return "Ошибка чтения. Проверьте формат и целостность файла.";
+  const msg = String((e as Error)?.message ?? e).replace(/^(Error: )+/, "").trim();
+  if (/encrypt|password/i.test(msg))
+    return "This file is password-protected. Remove the protection and try again.";
+  if (/decode|unsupported|couldn'?t open|could not open/i.test(msg))
+    return "The browser couldn't open this file. Try another format (for HEIC photos from iPhone, save as JPG first).";
+  if (/corrupt|invalid.*zip|zip.*corrupt/i.test(msg))
+    return "The file is damaged or is not a valid ZIP archive.";
+  if (/unexpected token|json/i.test(msg))
+    return "Couldn't read the JSON. Make sure the file is valid JSON.";
+  // Our own error messages are complete sentences ending with "."
+  if (/\s/.test(msg) && msg.endsWith(".")) return msg;
+  return "Read error. Check the file format and that the file isn't corrupted.";
 }
 
 function Thumb({ file }: { file: globalThis.File }) {
@@ -97,9 +102,9 @@ function formatDuration(sec: number) {
 }
 
 /**
- * Поле ввода секунд с локальным текстом: обычный value+parseFloat не даёт
- * набрать «0.5» (ноль сразу превращается в пусто). Текст живёт в стейте,
- * в настройки уходит число, при потере фокуса текст синхронизируется.
+ * Seconds input with local text state: a plain value+parseFloat won't let
+ * you type "0.5" (zero turns into empty right away). The text lives in state,
+ * the number goes to settings, and the text syncs on blur.
  */
 function SecondsInput({
   value,
@@ -155,19 +160,19 @@ function AudioInfoLine({ file }: { file: globalThis.File }) {
     };
   }, [file]);
   if (failed) return null;
-  if (!info) return <p className="hint">Читаем аудио…</p>;
-  const parts = [`Длительность: ${formatDuration(info.duration)}`];
+  if (!info) return <p className="hint">Reading audio…</p>;
+  const parts = [`Duration: ${formatDuration(info.duration)}`];
   if (info.channels > 0)
     parts.push(
       info.channels === 1
-        ? "моно"
+        ? "mono"
         : info.channels === 2
-          ? "стерео"
-          : `${info.channels} канала`,
+          ? "stereo"
+          : `${info.channels} channels`,
     );
   if (info.sampleRate > 0)
     parts.push(
-      `${(info.sampleRate / 1000).toFixed(1).replace(".", ",")} кГц`,
+      `${(info.sampleRate / 1000).toFixed(1)} kHz`,
     );
   return <p className="hint audioInfoLine">{parts.join(" · ")}</p>;
 }
@@ -190,12 +195,12 @@ function Preview({ file }: { file: globalThis.File }) {
   }, [file]);
   return (
     <details className="my-4 text-sm" open>
-      <summary>Предпросмотр · первый лист, до 10 строк и 20 столбцов</summary>
+      <summary>Preview · first sheet, up to 10 rows and 20 columns</summary>
       <div className="overflow-auto max-h-52 mt-2">
         {!rows && !failed ? (
-          "Чтение…"
+          "Reading…"
         ) : failed || !rows?.length ? (
-          "Не удалось прочитать таблицу"
+          "Couldn't read the table"
         ) : (
           <table>
             {rows.map((r, i) => (
@@ -253,13 +258,13 @@ export function Workspace({
     try {
       localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings));
     } catch {
-      // приватный режим — настройки просто не сохранятся
+      // private mode — settings simply won't be saved
     }
   }, [settings]);
 
   const fromExt = files.length ? ext(files[0]) : "";
-  // По умолчанию выбираем первый формат, отличный от исходного
-  // (тот же формат доступен вручную, но не должен быть дефолтом).
+  // By default pick the first format different from the source
+  // (the same format is available manually, but shouldn't be the default).
   const to = actions.includes(choice)
     ? choice
     : !tool && files.length === 1 && fromExt === "pdf"
@@ -284,7 +289,7 @@ export function Workspace({
     isPhotoPdf ||
     to === "favicon" ||
     to === "ico";
-  // Для favicon/ICO размеры фиксированы — селект «Размер» там не нужен.
+  // Favicon/ICO sizes are fixed — no "Size" select needed there.
   const showMaxSide =
     (showTransform && to !== "favicon" && to !== "ico") ||
     to === "compress" ||
@@ -313,9 +318,9 @@ export function Workspace({
 
   async function run() {
     if (to === "merge" && files.length < 2)
-      return notify("Добавьте ещё один PDF для объединения");
+      return notify("Add another PDF to merge");
     if (to === "split" && !settings.splitEach && !settings.range.trim())
-      return notify("Введите номера страниц, например 1-3, 5");
+      return notify("Enter page numbers, e.g. 1-3, 5");
     reset();
     setBusy(true);
     const out: globalThis.File[] = [];
@@ -347,7 +352,7 @@ export function Workspace({
       setErrors(failed);
       if (failed.length)
         notify(
-          `Не удалось: ${failed.length}. Успешно: ${out.length}. Детали — под списком файлов.`,
+          `"Failed: ${failed.length}. Done: ${out.length}. See details below the file list."`,
         );
       if (
         to === "compress" &&
@@ -355,12 +360,12 @@ export function Workspace({
         out.reduce((a, f) => a + f.size, 0) >=
           files.reduce((a, f) => a + f.size, 0)
       )
-        notify("Файл уже компактный — уменьшить не удалось, возвращаем оригинал");
+        notify("The file is already compact — couldn't shrink it, returning the original");
       if (to === "base64" && out.length === 1) {
         if (out[0].size <= BASE64_PREVIEW_LIMIT) setCode(await out[0].text());
         else
           notify(
-            "Файл большой: полный Base64 — в скачанном .txt, на экран не выводим.",
+            "The file is large: the full Base64 code is in the downloaded .txt, not shown on screen.",
           );
       }
     } finally {
@@ -373,7 +378,7 @@ export function Workspace({
     try {
       save((await task(results, "zip"))[0]);
     } catch {
-      notify("Ошибка создания ZIP");
+      notify("Couldn't create the ZIP");
     } finally {
       setBusy(false);
     }
@@ -399,12 +404,12 @@ export function Workspace({
       <fieldset disabled={busy} className="min-w-0">
         <div className="flex justify-between items-center mb-3">
           <strong>
-            Файлы · {files.length}
-            <small className="fileTotal">всего {size(inputTotal)}</small>
+            Files · {files.length}
+            <small className="fileTotal">total {size(inputTotal)}</small>
           </strong>
           <button type="button" className="link flex items-center gap-1" onClick={pick}>
             <Plus size={17} />
-            Добавить
+            Add
           </button>
         </div>
         <div className="max-h-72 overflow-auto">
@@ -442,7 +447,7 @@ export function Workspace({
                     progress[i] !== -1 &&
                     `→ ${size(results[i].size)}`}{" "}
                   {progress[i] === -1
-                    ? " · Ошибка"
+                    ? " · Error"
                     : progress[i]
                       ? " · " + Math.round(progress[i]) + "%"
                       : ""}
@@ -455,8 +460,8 @@ export function Workspace({
                 <>
                   <button
                     type="button"
-                    title="Выше"
-                    aria-label="Переместить файл выше"
+                    title="Up"
+                    aria-label="Move file up"
                     disabled={!i || busy}
                     onClick={() => move(i, i - 1)}
                   >
@@ -464,8 +469,8 @@ export function Workspace({
                   </button>
                   <button
                     type="button"
-                    title="Ниже"
-                    aria-label="Переместить файл ниже"
+                    title="Down"
+                    aria-label="Move file down"
                     disabled={i === files.length - 1 || busy}
                     onClick={() => move(i, i + 1)}
                   >
@@ -475,8 +480,8 @@ export function Workspace({
               )}
               <button
                 type="button"
-                title="Удалить"
-                aria-label={`Удалить файл ${f.name}`}
+                title="Delete"
+                aria-label={`Delete file ${f.name}`}
                 onClick={() => update(files.filter((_, j) => j !== i))}
               >
                 <X size={18} />
@@ -496,7 +501,7 @@ export function Workspace({
           <div
             className="flex flex-wrap items-center gap-2 my-5"
             role="group"
-            aria-label="Формат результата"
+            aria-label="Output format"
           >
             {actions.map((o) => (
               <button
@@ -515,13 +520,13 @@ export function Workspace({
         <div className="settings">
           {showQuality && (
             <label>
-              Качество: {settings.quality}%
+              Quality: {settings.quality}%
               <input
                 type="range"
                 min="10"
                 max="100"
                 value={settings.quality}
-                aria-label="Качество"
+                aria-label="Quality"
                 onChange={(e) => set("quality", +e.target.value)}
               />
             </label>
@@ -529,7 +534,7 @@ export function Workspace({
 
           {showTransform && (
             <>
-              <span className="settingsGroup" role="group" aria-label="Поворот">
+              <span className="settingsGroup" role="group" aria-label="Rotation">
                 {[0, 90, 180, 270].map((deg) => (
                   <button
                     type="button"
@@ -546,28 +551,36 @@ export function Workspace({
                 type="button"
                 className={"chip flex items-center gap-1 " + (settings.flip ? "active" : "")}
                 aria-pressed={settings.flip}
-                title="Отразить по горизонтали"
+                title="Flip horizontally"
                 onClick={() => set("flip", !settings.flip)}
               >
-                <FlipHorizontal2 size={16} /> Отразить
+                <FlipHorizontal2 size={16} /> Flip
               </button>
             </>
           )}
 
           {showMaxSide && (
             <label>
-              Размер{" "}
+              Size{" "}
               <select
                 value={settings.maxSide}
-                aria-label="Максимальная сторона изображения"
+                aria-label="Maximum image side"
                 onChange={(e) => set("maxSide", +e.target.value)}
               >
-                <option value="0">Оригинал</option>
-                <option value="4096">До 4096 px</option>
-                <option value="3000">До 3000 px</option>
-                <option value="1920">До 1920 px</option>
-                <option value="1280">До 1280 px</option>
-                <option value="800">До 800 px</option>
+                <option value="0">
+                  {isQr
+                    ? "1024 px"
+                    : isVideoGif
+                      ? "Up to 480 px"
+                      : isVideoFrame
+                        ? "Up to 1280 px"
+                        : "Original"}
+                </option>
+                <option value="4096">Up to 4096 px</option>
+                <option value="3000">Up to 3000 px</option>
+                <option value="1920">Up to 1920 px</option>
+                <option value="1280">Up to 1280 px</option>
+                <option value="800">Up to 800 px</option>
               </select>
             </label>
           )}
@@ -575,39 +588,39 @@ export function Workspace({
           {isPhotoPdf && (
             <>
               <label>
-                Размер страниц{" "}
+                Page size{" "}
                 <select
                   value={settings.pageSize}
-                  aria-label="Размер страниц PDF"
+                  aria-label="PDF page size"
                   onChange={(e) => set("pageSize", e.target.value as Settings["pageSize"])}
                 >
                   <option value="a4">A4</option>
                   <option value="letter">Letter</option>
-                  <option value="fit">По изображению</option>
+                  <option value="fit">Fit image</option>
                 </select>
               </label>
               <label>
-                Ориентация{" "}
+                Orientation{" "}
                 <select
                   value={settings.orientation}
-                  aria-label="Ориентация страниц PDF"
+                  aria-label="PDF page orientation"
                   onChange={(e) =>
                     set("orientation", e.target.value as Settings["orientation"])
                   }
                 >
-                  <option value="auto">Авто (по фото)</option>
-                  <option value="portrait">Портретная</option>
-                  <option value="landscape">Альбомная</option>
+                  <option value="auto">Auto (by photo)</option>
+                  <option value="portrait">Portrait</option>
+                  <option value="landscape">Landscape</option>
                 </select>
               </label>
               <label>
-                Поля: {settings.margin} мм{" "}
+                Margins: {settings.margin} mm{" "}
                 <input
                   type="range"
                   value={settings.margin}
                   min="0"
                   max="40"
-                  aria-label="Поля в PDF, миллиметры"
+                  aria-label="PDF margins, millimeters"
                   onChange={(e) => set("margin", +e.target.value)}
                 />
               </label>
@@ -616,15 +629,15 @@ export function Workspace({
 
           {isPdfRender && (
             <label>
-              Разрешение{" "}
+              Resolution{" "}
               <select
                 value={settings.dpi}
-                aria-label="Разрешение изображений из PDF"
+                aria-label="Image resolution from PDF"
                 onChange={(e) => set("dpi", +e.target.value)}
               >
-                <option value="150">150 DPI — быстрее</option>
+                <option value="150">150 DPI — faster</option>
                 <option value="200">200 DPI</option>
-                <option value="300">300 DPI — печать</option>
+                <option value="300">300 DPI — print</option>
               </select>
             </label>
           )}
@@ -632,11 +645,11 @@ export function Workspace({
           {to === "split" && (
             <>
               <label>
-                Страницы{" "}
+                Pages{" "}
                 <input
                   placeholder="1-3, 5"
                   value={settings.range}
-                  aria-label="Диапазон страниц"
+                  aria-label="Page range"
                   onChange={(e) => set("range", e.target.value)}
                 />
               </label>
@@ -646,7 +659,7 @@ export function Workspace({
                   checked={settings.splitEach}
                   onChange={(e) => set("splitEach", e.target.checked)}
                 />
-                Каждая страница — отдельный PDF
+                Each page as a separate PDF
               </label>
             </>
           )}
@@ -655,37 +668,37 @@ export function Workspace({
             <>
               {to === "mp3" && (
                 <label>
-                  Битрейт MP3{" "}
+                  MP3 bitrate{" "}
                   <select
                     value={settings.bitrate}
-                    aria-label="Битрейт MP3"
+                    aria-label="MP3 bitrate"
                     onChange={(e) => set("bitrate", +e.target.value)}
                   >
-                    <option value="128">128 кбит/с</option>
-                    <option value="160">160 кбит/с</option>
-                    <option value="192">192 кбит/с</option>
-                    <option value="256">256 кбит/с</option>
-                    <option value="320">320 кбит/с</option>
+                    <option value="128">128 kbps</option>
+                    <option value="160">160 kbps</option>
+                    <option value="192">192 kbps</option>
+                    <option value="256">256 kbps</option>
+                    <option value="320">320 kbps</option>
                   </select>
                 </label>
               )}
               <label>
-                Громкость: {settings.volume}%
+                Volume: {settings.volume}%
                 <input
                   type="range"
                   min="10"
                   max="200"
                   step="5"
                   value={settings.volume}
-                  aria-label="Громкость"
+                  aria-label="Volume"
                   onChange={(e) => set("volume", +e.target.value)}
                 />
               </label>
               <label>
-                Скорость{" "}
+                Speed{" "}
                 <select
                   value={settings.speed}
-                  aria-label="Скорость аудио"
+                  aria-label="Audio speed"
                   onChange={(e) => set("speed", parseFloat(e.target.value))}
                 >
                   <option value="0.5">0.5×</option>
@@ -702,24 +715,24 @@ export function Workspace({
                   checked={settings.mono}
                   onChange={(e) => set("mono", e.target.checked)}
                 />
-                Сделать моно
+                Convert to mono
               </label>
               <label>
-                Начало, сек{" "}
+                Start, sec{" "}
                 <SecondsInput
                   value={settings.trimStart}
                   onChange={(n) => set("trimStart", n)}
                   placeholder="0"
-                  ariaLabel="Начало обрезки в секундах"
+                  ariaLabel="Trim start in seconds"
                 />
               </label>
               <label>
-                Конец, сек{" "}
+                End, sec{" "}
                 <SecondsInput
                   value={settings.trimEnd}
                   onChange={(n) => set("trimEnd", n)}
-                  placeholder="конец файла"
-                  ariaLabel="Конец обрезки в секундах"
+                  placeholder="end of file"
+                  ariaLabel="Trim end in seconds"
                 />
               </label>
             </>
@@ -728,24 +741,24 @@ export function Workspace({
           {isVideoGif && (
             <>
               <label>
-                Длительность GIF{" "}
+                GIF duration{" "}
                 <select
                   value={settings.videoSeconds}
-                  aria-label="Длительность GIF"
+                  aria-label="GIF duration"
                   onChange={(e) => set("videoSeconds", +e.target.value)}
                 >
-                  <option value="2">2 секунды</option>
-                  <option value="3">3 секунды</option>
-                  <option value="5">5 секунд</option>
-                  <option value="10">10 секунд</option>
-                  <option value="15">15 секунд</option>
+                  <option value="2">2 seconds</option>
+                  <option value="3">3 seconds</option>
+                  <option value="5">5 seconds</option>
+                  <option value="10">10 seconds</option>
+                  <option value="15">15 seconds</option>
                 </select>
               </label>
               <label>
-                Кадры/сек{" "}
+                Frames/sec{" "}
                 <select
                   value={settings.videoFps}
-                  aria-label="Кадры в секунду в GIF"
+                  aria-label="Frames per second in GIF"
                   onChange={(e) => set("videoFps", +e.target.value)}
                 >
                   <option value="8">8</option>
@@ -760,12 +773,12 @@ export function Workspace({
 
           {isVideoFrame && (
             <label>
-              Момент кадра, сек{" "}
+              Frame moment, sec{" "}
               <SecondsInput
                 value={settings.trimStart}
                 onChange={(n) => set("trimStart", n)}
-                placeholder="¼ ролика"
-                ariaLabel="Момент кадра в секундах"
+                placeholder="¼ of the clip"
+                ariaLabel="Frame moment in seconds"
               />
             </label>
           )}
@@ -773,43 +786,43 @@ export function Workspace({
 
         {isAudio && (
           <p className="hint">
-            Обрезка — по секундам от начала файла. Скорость меняет и высоту тона.
-            MP3 кодируется выбранным битрейтом, WAV — без потерь (файл получится
-            больше, зато максимальное качество).
+            Trimming is by seconds from the start of the file. Speed also changes the pitch.
+            MP3 is encoded at the selected bitrate, WAV is lossless (the file will be
+            larger, but with maximum quality).
           </p>
         )}
         {isVideoGif && (
           <p className="hint">
-            GIF собирается из начала видео с выбранной частотой кадров. Ширина по
-            умолчанию — до 480 px, больше можно задать в «Размере» (файл заметно
-            вырастет).
+            The GIF is built from the start of the video at the selected frame rate. The width
+            defaults to up to 480 px — set a larger one in “Size” (the file will grow
+            noticeably).
           </p>
         )}
         {isQr && (
           <p className="hint">
-            Размер задаёт разрешение PNG (по умолчанию 1024 px). Для печати и
-            больших размеров берите 2048 px или SVG — он бесконечного качества.
+            Size sets the PNG resolution (1024 px by default). For print and
+            large sizes, use 2048 px or SVG — it has infinite quality.
           </p>
         )}
         {isVideoFrame && (
           <p className="hint">
-            Кадр берётся из указанного момента (по умолчанию — четверть
-            ролика). Размер по умолчанию — до 1280 px, больше можно задать
-            в «Размере».
+            The frame is taken at the specified moment (a quarter of the clip by default).
+            The default size is up to 1280 px — set a larger one
+            in “Size”.
           </p>
         )}
 
         {isPhotoPdf && (
           <p className="hint">
-            Оригинальные JPG и PNG встраиваются в PDF без пережатия — максимальное
-            качество и компактный размер. WebP, GIF, BMP, AVIF и SVG конвертируются
-            с выбранным качеством.
+            Original JPG and PNG files are embedded into the PDF without recompression — maximum
+            quality and compact size. WebP, GIF, BMP, AVIF and SVG are converted
+            at the selected quality.
           </p>
         )}
         {to === "compress" && (
           <p className="hint">
-            Если с первого раза файл не уменьшился, пробуем ещё раз с качеством 75%
-            и 60%. Заданный размер задаёт ограничение длинной стороны.
+            If the file didn't shrink the first time, we retry at 75% quality
+            and 60%. The set size limits the longest side.
           </p>
         )}
 
@@ -817,7 +830,7 @@ export function Workspace({
           <div className="errorBox" role="alert">
             <CircleAlert size={19} className="shrink-0" />
             <div>
-              <strong>Не удалось обработать: {errors.length}</strong>
+              <strong>Couldn't process: {errors.length}</strong>
               <ul>
                 {errors.map((err) => (
                   <li key={err}>{err}</li>
@@ -832,13 +845,13 @@ export function Workspace({
             {busy ? (
               <>
                 <LoaderCircle className="animate-spin" />
-                Обработка…
+                Processing…
               </>
             ) : (
               <>
                 {names[to] && !["favicon", "base64"].includes(to)
                   ? names[to]
-                  : "Конвертировать"}{" "}
+                  : "Convert"}{" "}
                 <ArrowRight size={19} />
               </>
             )}
@@ -847,7 +860,7 @@ export function Workspace({
           <div>
             <div className="flex items-center gap-2 mb-3 font-semibold">
               <Check size={19} color="#23ae77" />
-              Готово · {results.length}{" "}
+              Done · {results.length}{" "}
               <small>
                 · {size(outputTotal)}
                 {savings !== null && savings !== 0 && (
@@ -855,8 +868,8 @@ export function Workspace({
                     {" "}
                     ·{" "}
                     {savings > 0
-                      ? `на ${savings}% меньше исходного`
-                      : `на ${Math.abs(savings)}% больше исходного`}
+                      ? `${savings}% smaller than the original`
+                      : `${Math.abs(savings)}% larger than the original`}
                   </>
                 )}
               </small>
@@ -871,18 +884,18 @@ export function Workspace({
                     value={
                       code.length > 4000 ? code.slice(0, 4000) + "…" : code
                     }
-                    aria-label="Код Base64 (показана часть)"
+                    aria-label="Base64 code (partial preview)"
                   />
                   <button
                     type="button"
-                    title="Копировать весь код"
-                    aria-label="Копировать весь код Base64"
+                    title="Copy all code"
+                    aria-label="Copy the whole Base64 code"
                     onClick={() =>
                       navigator.clipboard
                         .writeText(code)
-                        .then(() => notify("Код скопирован"))
+                        .then(() => notify("Code copied"))
                         .catch(() =>
-                          notify("Выделите и скопируйте текст вручную"),
+                          notify("Select and copy the text manually"),
                         )
                     }
                   >
@@ -890,8 +903,8 @@ export function Workspace({
                   </button>
                 </div>
                 <small>
-                  Всего {code.length.toLocaleString("ru-RU")} символов. Полная
-                  версия — в скачанном .txt файле ниже.
+                  Total {code.length.toLocaleString("en-US")} characters. The full
+                  version is in the downloaded .txt file below.
                 </small>
               </div>
             )}
@@ -904,7 +917,7 @@ export function Workspace({
                       className="resultName truncate"
                       href={resultUrls[i]}
                       download={f.name}
-                      title="Скачать файл"
+                      title="Download file"
                     >
                       {f.name}
                     </a>
@@ -918,16 +931,16 @@ export function Workspace({
                         className="resultIcon"
                         href={resultUrls[i]}
                         download={f.name}
-                        aria-label={`Скачать ${f.name}`}
-                        title="Скачать"
+                        aria-label={`Download ${f.name}`}
+                        title="Download"
                       >
                         <Download size={17} />
                       </a>
                       <button
                         type="button"
                         className="resultIcon"
-                        aria-label={`Открыть ${f.name} в новой вкладке`}
-                        title="Открыть в новой вкладке"
+                        aria-label={`Open ${f.name} in a new tab`}
+                        title="Open in a new tab"
                         onClick={() =>
                           window.open(resultUrls[i], "_blank", "noopener")
                         }
@@ -940,14 +953,14 @@ export function Workspace({
               ))}
             </div>
             <p className="hint">
-              Клик по имени файла — сразу скачать. Если загрузка не началась,
-              нажмите значок «открыть» и сохраните файл из новой вкладки.
+              Click a file name to download it right away. If the download didn't start,
+              click the “open” icon and save the file from the new tab.
             </p>
             <div className="flex flex-wrap items-center gap-5">
               {results.length > 1 ? (
                 <button type="button" className="primary" onClick={zipAll}>
                   <Download size={19} />
-                  Скачать всё в ZIP
+                  Download all as ZIP
                 </button>
               ) : resultUrls[0] ? (
                 <a
@@ -956,7 +969,7 @@ export function Workspace({
                   download={results[0].name}
                 >
                   <Download size={19} />
-                  Скачать файл
+                  Download file
                 </a>
               ) : (
                 <button
@@ -965,11 +978,11 @@ export function Workspace({
                   onClick={() => save(results[0])}
                 >
                   <Download size={19} />
-                  Скачать файл
+                  Download file
                 </button>
               )}
               <button type="button" className="link" onClick={reset}>
-                Повторить
+                Convert again
               </button>
             </div>
           </div>

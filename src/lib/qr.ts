@@ -1,14 +1,14 @@
 import { toDataURL, toString as qrToString } from "qrcode";
 import { stem, type Settings } from "../catalog";
 
-/** Текстовый файл (или рукописный текст) → QR-код PNG/SVG. */
+/** Text file (or typed text) → QR code PNG/SVG. */
 export async function qrConvert(
   file: File,
   to: string,
   s: Settings,
 ): Promise<File[]> {
   const text = (await file.text()).trim();
-  if (!text) throw Error("Введите текст или загрузите .txt с текстом");
+  if (!text) throw Error("Type some text or upload a .txt file with text");
   const size = s.maxSide > 0 ? s.maxSide : 1024;
   try {
     if (to === "svg") {
@@ -32,7 +32,7 @@ export async function qrConvert(
     const msg = String((e as Error)?.message ?? e);
     if (/too big|amount of data/i.test(msg))
       throw Error(
-        "Слишком длинный текст для одного QR-кода (предел — около 2 900 символов ASCII). Сократите текст или разбейте на части.",
+        "The text is too long for a single QR code (limit is about 2,900 ASCII characters). Shorten it or split it into parts.",
       );
     throw e;
   }

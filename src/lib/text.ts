@@ -16,10 +16,10 @@ type Run = TextRun | ExternalHyperlink;
 
 /**
  * TXT / Markdown / HTML → DOCX.
- * HTML обязательно проходит DOMPurify: файл от пользователя нельзя
- * вставлять в DOM как есть. Ссылки сохраняются как живые гиперссылки,
- * картинки превращаются в текстовую пометку (docx без встроенных
- * изображений осознанно не тянет внешние URL).
+ * HTML always goes through DOMPurify: a user file must not
+ * be inserted into the DOM as-is. Links stay live hyperlinks,
+ * images become a text note (docx deliberately doesn't pull
+ * external URLs without embedded images).
  */
 export async function textDoc(file: File) {
   const raw = await file.text();
@@ -73,7 +73,7 @@ export async function textDoc(file: File) {
 
       if (tag === "IMG") {
         const alt = el.getAttribute("alt")?.trim();
-        runs.push(new TextRun({ text: alt ? `[изображение: ${alt}]` : "[изображение]", italics: true }));
+        runs.push(new TextRun({ text: alt ? `[image: ${alt}]` : "[image]", italics: true }));
         return;
       }
 
@@ -160,15 +160,15 @@ async function bodyHtmlFor(file: File, raw: string): Promise<string> {
       .join("");
   }
   if (from === "md") return sanitizeHtml(await marked.parse(raw));
-  // HTML санитизируем: в PDF попадут текст, разметка и data-картинки,
-  // а скрипты/чужие ресурсы — нет (плюс CSP у страницы-обёртки).
+  // Sanitize HTML: only text, markup and data images make it into the PDF,
+  // no scripts or external resources (plus the wrapper page CSP).
   return sanitizeHtml(raw);
 }
 
 /**
- * TXT/Markdown/HTML в PDF, HTML, TXT и MD.
- * Для PDF HTML рендерится в sandbox-iframe без скриптов,
- * Markdown предварительно санитизируется DOMPurify.
+ * TXT/Markdown/HTML to PDF, HTML, TXT and MD.
+ * For PDF, HTML renders in a sandbox iframe without scripts;
+ * Markdown is sanitized with DOMPurify beforehand.
  */
 export async function textToAny(
   file: File,
@@ -210,5 +210,5 @@ export async function textToAny(
       return [new File([md + "\n"], stem(file) + ".md", { type: "text/markdown" })];
     }
   }
-  throw Error(`Не умеем конвертировать ${from.toUpperCase()} в ${to.toUpperCase()}`);
+  throw Error(`Conversion from ${from.toUpperCase()} to ${to.toUpperCase()} is not supported`);
 }

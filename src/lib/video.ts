@@ -18,7 +18,7 @@ async function loadVideo(file: File): Promise<LoadedVideo> {
   try {
     await new Promise<void>((resolve, reject) => {
       const timer = window.setTimeout(
-        () => reject(Error("Не удалось загрузить видео")),
+        () => reject(Error("Couldn't load the video")),
         20000,
       );
       video.onloadedmetadata = () => {
@@ -29,7 +29,7 @@ async function loadVideo(file: File): Promise<LoadedVideo> {
         window.clearTimeout(timer);
         reject(
           Error(
-            "Браузер не смог открыть это видео. Попробуйте MP4 (H.264) или WebM.",
+            "The browser couldn't open this video. Try MP4 (H.264) or WebM.",
           ),
         );
       };
@@ -40,7 +40,7 @@ async function loadVideo(file: File): Promise<LoadedVideo> {
   }
   if (!video.videoWidth || !Number.isFinite(video.duration)) {
     URL.revokeObjectURL(url);
-    throw Error("Браузер не смог открыть это видео. Попробуйте MP4 или WebM.");
+    throw Error("The browser couldn't open this video. Try MP4 or WebM.");
   }
   return { video, url, duration: video.duration };
 }
@@ -74,7 +74,7 @@ function drawFrame(
   return canvas;
 }
 
-/** Видео → GIF: кадры берутся перемоткой, поэтому быстро и без записи в реальном времени. */
+/** Video → GIF: frames are grabbed by seeking, so it's fast and needs no real-time playback. */
 export async function videoGif(
   file: File,
   s: Settings,
@@ -89,13 +89,13 @@ export async function videoGif(
       ? Math.min(s.maxSide, video.videoWidth)
       : Math.min(480, video.videoWidth);
     const gif = GIFEncoder();
-    // Если кадров уперлось в потолок (150), равномерно растягиваем шаг
-    // по времени и задержку кадра — иначе GIF получится короче выбранной
-    // длительности (150/fps вместо запрошенных секунд).
+    // If frames hit the cap (150), evenly stretch the time step
+    // and frame delay — otherwise the GIF would be shorter than the chosen
+    // duration (150/fps instead of the requested seconds).
     const step = seconds / frames;
     const delay = Math.max(10, Math.round(step * 1000));
     for (let i = 0; i < frames; i++) {
-      await seekTo(video, i * step); // i-й кадр на времени i*step
+      await seekTo(video, i * step); // frame i at time i*step
       const canvas = drawFrame(video, width);
       const ctx = canvas.getContext("2d")!;
       const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
@@ -121,7 +121,7 @@ export async function videoGif(
   }
 }
 
-/** Один кадр из видео в JPG/PNG. Момент — trimStart (по умолчанию четверть ролика). */
+/** A single frame from video to JPG/PNG. Moment — trimStart (a quarter of the clip by default). */
 export async function videoFrame(
   file: File,
   to: string,

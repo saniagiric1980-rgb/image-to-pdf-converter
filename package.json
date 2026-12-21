@@ -3,7 +3,7 @@
   "version": "1.3.0",
   "private": true,
   "type": "module",
-  "description": "Бесплатный конвертер файлов в браузере: изображения в PDF, Word в PDF, PDF в Word и картинки, музыка MP3/WAV, видео в GIF, HTML и Markdown, таблицы, архивы, QR. Без сервера.",
+  "description": "Free in-browser file converter: images to PDF, Word to PDF, PDF to Word and images, MP3/WAV audio, video to GIF, HTML and Markdown, tables, archives, QR codes. No server.",
   "scripts": {
     "dev": "vite",
     "typecheck": "tsc --noEmit",

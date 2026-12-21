@@ -20,7 +20,7 @@ export async function convert(
   progress: Progress,
 ): Promise<File[]> {
   const f = files[0];
-  if (!f) throw Error("Нет файлов");
+  if (!f) throw Error("No files");
   const from = ext(f);
 
   if (["zip", "unzip", "merge", "split", "csv", "xlsx", "tsv", "json"].includes(to))
@@ -31,29 +31,29 @@ export async function convert(
   if (to === "compress") return compress(f, s, progress);
   if (to === "base64" || to === "favicon" || to === "ico") return icons(f, to, s);
 
-  // Видео: GIF целиком или один кадр
+  // Video: whole GIF or a single frame
   if (to === "gif" && VIDEO_EXTS.includes(from)) return videoGif(f, s, progress);
   if (VIDEO_EXTS.includes(from) && (to === "jpg" || to === "png"))
     return videoFrame(f, to, s, progress);
 
-  // Музыка: MP3 / WAV с обрезкой, скоростью и громкостью
+  // Music: MP3 / WAV with trimming, speed and volume
   if ((to === "mp3" || to === "wav") && AUDIO_EXTS.includes(from))
     return convertAudio(f, to, s, progress);
 
-  // Ноты: .mscz/.mscx и .mxl/.musicxml (ZIP-контейнеры)
+  // Notation: .mscz/.mscx and .mxl/.musicxml (ZIP containers)
   if (
     ["mscz", "mscx", "mxl", "musicxml", "xml"].includes(from) &&
     ["mscz", "mscx", "mxl", "musicxml"].includes(to)
   )
     return convertNotation(f, to, progress);
 
-  // QR-код из текстового файла
+  // QR code from a text file
   if (from === "txt" && (to === "png" || to === "svg")) return qrConvert(f, to, s);
 
-  // PDF → Word по текстовому слою
+  // PDF → Word via the text layer
   if (from === "pdf" && to === "docx") return pdfToTextDocx(f, progress);
 
-  // Текст / Markdown / HTML ↔ PDF, HTML, TXT, MD
+  // Text / Markdown / HTML ↔ PDF, HTML, TXT, MD
   if (
     ["txt", "md", "html"].includes(from) &&
     ["pdf", "html", "txt", "md"].includes(to)

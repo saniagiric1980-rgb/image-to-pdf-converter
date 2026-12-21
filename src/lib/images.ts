@@ -1,13 +1,13 @@
 import { extForMime, stem } from "../catalog";
 
 export interface ImageOptions {
-  /** Ограничение длинной стороны в px (0/undefined — без ограничения). */
+  /** Longest-side limit in px (0/undefined — no limit). */
   maxSide?: number;
-  /** Поворот: 0, 90, 180 или 270 градусов. */
+  /** Rotation: 0, 90, 180 or 270 degrees. */
   rotate?: number;
-  /** Зеркально отразить по горизонтали. */
+  /** Mirror horizontally. */
   flip?: boolean;
-  /** Обрезать в квадрат со стороной N (для favicon). */
+  /** Crop to a square of side N (for favicon). */
   cropSquare?: number;
 }
 
@@ -19,12 +19,12 @@ interface Decoded {
 }
 
 export const FRIENDLY_DECODE_ERROR =
-  "Браузер не смог открыть это изображение. Если это HEIC с iPhone, сохраните его как JPG (в приложении «Фото») и попробуйте снова.";
+  "The browser couldn't open this image. If it's a HEIC photo from an iPhone, save it as JPG (in the Photos app) and try again.";
 
 /**
- * Декодирует изображение с учётом EXIF-ориентации (фото с телефона
- * больше не ложатся боком). Квадратная обрезка для favicon делается
- * уже в renderToCanvas через source-rect — исходник не растягиваем.
+ * Decodes an image honoring EXIF orientation (phone photos
+ * no longer lie sideways). The square crop for favicon happens
+ * later in renderToCanvas via a source rect — the source isn't stretched.
  */
 async function decodeImage(file: File): Promise<Decoded> {
   if (typeof createImageBitmap === "function") {
@@ -40,7 +40,7 @@ async function decodeImage(file: File): Promise<Decoded> {
         close: () => bitmap.close(),
       };
     } catch {
-      // Падаем в <img> ниже — там другой путь декодера.
+      // Fall back to <img> below — a different decoder path.
     }
   }
   const url = URL.createObjectURL(file);
@@ -64,7 +64,7 @@ async function decodeImage(file: File): Promise<Decoded> {
   };
 }
 
-/** Размеры изображения без полной отрисовки (для быстрых путей). */
+/** Image size without full rendering (for fast paths). */
 export async function imageSize(
   file: File,
 ): Promise<{ width: number; height: number } | null> {
@@ -79,8 +79,8 @@ export async function imageSize(
 }
 
 /**
- * Рисует изображение на canvas с учётом поворота/отражения/обрезки/ресайза.
- * Сглаживание включается только при уменьшении — при увеличении оно мылит.
+ * Draws an image to canvas honoring rotation/flip/crop/resize.
+ * Smoothing is on only when shrinking — it blurs when enlarging.
  */
 export async function renderToCanvas(
   file: File,
@@ -90,8 +90,8 @@ export async function renderToCanvas(
   try {
     let drawW = decoded.width;
     let drawH = decoded.height;
-    // Для favicon — центральная квадратная обрезка исходника,
-    // а не растяжение всего изображения в квадрат.
+    // For favicon — a center square crop of the source,
+    // not stretching the whole image into a square.
     let sx = 0;
     let sy = 0;
     let sw = decoded.width;
@@ -115,7 +115,7 @@ export async function renderToCanvas(
     canvas.width = swapped ? drawH : drawW;
     canvas.height = swapped ? drawW : drawH;
     const ctx = canvas.getContext("2d");
-    if (!ctx) throw Error("Не удалось создать изображение");
+    if (!ctx) throw Error("Couldn't create the image");
     const downscaling =
       drawW < decoded.width || drawH < decoded.height;
     ctx.imageSmoothingEnabled = downscaling;
@@ -131,10 +131,10 @@ export async function renderToCanvas(
 }
 
 /**
- * Кодирует canvas. Если браузер не поддержал запрошенный MIME
- * (например, WebP в Safari), toBlob возвращает PNG — мы не падаем,
- * а честно возвращаем то, что получилось, и вызывающий код именует
- * файл по фактическому типу.
+ * Encodes a canvas. If the browser doesn't support the requested MIME
+ * (e.g. WebP in Safari), toBlob returns PNG — we don't fail,
+ * we honestly return what we got, and the caller names
+ * the file by its actual type.
  */
 export function encode(
   canvas: HTMLCanvasElement,
@@ -145,12 +145,12 @@ export function encode(
   return new Promise<Blob>((resolve, reject) => {
     canvas.toBlob((blob) => {
       if (blob && blob.size > 0) resolve(blob);
-      else reject(Error("Браузер не смог создать файл этого формата"));
+      else reject(Error("The browser couldn't create a file in this format"));
     }, mime, q / 100);
   });
 }
 
-/** Есть ли в изображении прозрачные пиксели (проверка по миниатюре). */
+/** Whether the image has transparent pixels (thumbnail check). */
 export function canvasHasAlpha(canvas: HTMLCanvasElement): boolean {
   const thumb = document.createElement("canvas");
   const scale = Math.min(1, 128 / Math.max(canvas.width, canvas.height));
@@ -176,7 +176,7 @@ export async function image(
   const canvas = await renderToCanvas(file, opts);
   try {
     if (needsWhite) {
-      // JPEG не умеет прозрачность — белый фон вместо чёрного.
+      // JPEG can't do transparency — white background instead of black.
       const ctx = canvas.getContext("2d")!;
       const copy = document.createElement("canvas");
       copy.width = canvas.width;

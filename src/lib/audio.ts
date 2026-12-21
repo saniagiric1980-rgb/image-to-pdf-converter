@@ -15,14 +15,14 @@ function audioContextClass(): typeof AudioContext {
     window.AudioContext ??
     (window as unknown as { webkitAudioContext?: typeof AudioContext })
       .webkitAudioContext;
-  if (!Ctx) throw Error("Браузер не поддерживает обработку аудио");
+  if (!Ctx) throw Error("Your browser does not support audio processing");
   return Ctx;
 }
 
-/** Потолок длительности: дольше — и вкладку почти наверняка «положит» OOM. */
+/** Duration cap: longer than this will almost surely OOM the tab. */
 const MAX_AUDIO_SECONDS = 20 * 60;
 
-/** Длительность по метаданным без полного декодирования (для защиты от OOM). */
+/** Duration from metadata without full decoding (OOM protection). */
 async function probeDuration(file: File): Promise<number | null> {
   const url = URL.createObjectURL(file);
   const audio = document.createElement("audio");
@@ -53,14 +53,14 @@ async function probeDuration(file: File): Promise<number | null> {
   }
 }
 
-/** Декодирует любой аудиоформат, который умеет браузер (MP3, WAV, OGG, M4A, FLAC…). */
+/** Decodes any audio format the browser supports (MP3, WAV, OGG, M4A, FLAC…). */
 export async function decodeAudio(file: File): Promise<AudioBuffer> {
-  // Сначала дешёвая проверка длительности: декодирование часового
-  // подкаста в память гарантированно уронит вкладку.
+  // Cheap duration check first: decoding an hour-long
+  // podcast into memory will definitely crash the tab.
   const duration = await probeDuration(file);
   if (duration !== null && duration > MAX_AUDIO_SECONDS)
     throw Error(
-      "Аудиофайл длиннее 20 минут — браузер не сможет обработать его без зависания. Разбейте файл на части.",
+      "This audio file is longer than 20 minutes — the browser can't process it without freezing. Split the file into parts.",
     );
   const Ctx = audioContextClass();
   const ctx = new Ctx();
@@ -68,7 +68,7 @@ export async function decodeAudio(file: File): Promise<AudioBuffer> {
     return await ctx.decodeAudioData(await file.arrayBuffer());
   } catch {
     throw Error(
-      "Браузер не смог открыть этот аудиоформат. Попробуйте MP3 или WAV.",
+      "The browser couldn't open this audio format. Try MP3 or WAV.",
     );
   } finally {
     ctx.close().catch(() => undefined);
@@ -76,9 +76,9 @@ export async function decodeAudio(file: File): Promise<AudioBuffer> {
 }
 
 export async function audioInfo(file: File): Promise<AudioInfo> {
-  // Быстрый путь: длительность из метаданных, без декодирования всего
-  // файла (иначе длинный MP3 декодируется дважды — тут и при конвертации).
-  // sampleRate/channels тогда 0 — вызывающий просто их не показывает.
+  // Fast path: duration from metadata, without decoding the whole
+  // file (otherwise a long MP3 is decoded twice — here and at conversion).
+  // sampleRate/channels are then 0 — the caller simply doesn't show them.
   const duration = await probeDuration(file);
   if (duration !== null)
     return { duration, sampleRate: 0, channels: 0 };
@@ -91,8 +91,8 @@ export async function audioInfo(file: File): Promise<AudioInfo> {
 }
 
 /**
- * Обрабатывает звук в OfflineAudioContext на 44100 Гц:
- * обрезка по времени, скорость (playbackRate — тон меняется), громкость, моно.
+ * Processes audio in an OfflineAudioContext at 44100 Hz:
+ * time trimming, speed (playbackRate — pitch changes), volume, mono.
  */
 async function renderProcessed(
   buf: AudioBuffer,
@@ -124,7 +124,7 @@ function floatToInt16(input: Float32Array, out: Int16Array, offset: number) {
   }
 }
 
-/** PCM16 WAV — кодировщик без потерь, пишется руками (20 строк стандарта). */
+/** PCM16 WAV — a lossless encoder written by hand (20 lines of the standard). */
 function encodeWav(buffer: AudioBuffer): Blob {
   const channels = buffer.numberOfChannels;
   const sr = buffer.sampleRate;
@@ -170,7 +170,7 @@ function encodeMp3(
   const parts: Uint8Array[] = [];
   const leftAll = buffer.getChannelData(0);
   const rightAll = channels > 1 ? buffer.getChannelData(1) : undefined;
-  const CHUNK = 57600; // кратно размеру фрейма MP3 — без лишних копий в энкодере
+  const CHUNK = 57600; // multiple of the MP3 frame size — no extra copies in the encoder
   for (let start = 0; start < leftAll.length; start += CHUNK) {
     const end = Math.min(leftAll.length, start + CHUNK);
     const len = end - start;

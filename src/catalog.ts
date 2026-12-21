@@ -19,13 +19,13 @@ import {
 } from "lucide-react";
 
 export const categories = [
-  "Все",
-  "Документы",
-  "Изображения",
+  "All",
+  "Documents",
+  "Images",
   "PDF",
-  "Архивы",
-  "Аудио",
-  "Видео",
+  "Archives",
+  "Audio",
+  "Video",
 ] as const;
 
 export const AUDIO_EXTS = ["mp3", "wav", "ogg", "m4a", "flac", "aac"];
@@ -38,19 +38,19 @@ export interface ToolDef {
   icon: LucideIcon;
   color: string;
   category: number;
-  /** Расширения на входе, через пробел. "*" — любой файл. */
+  /** Input extensions, space-separated. "*" — any file. */
   input: string;
-  /** Расширения на выходе, через пробел. */
+  /** Output extensions, space-separated. */
   output: string;
 }
 
-/** Совместимое имя старого типа. */
+/** Legacy-compatible type name. */
 export type Tool = ToolDef;
 
 export const tools: ToolDef[] = [
   {
     id: "word",
-    title: "Word в PDF",
+    title: "Word to PDF",
     description: "DOCX → PDF, HTML, TXT",
     icon: FileText,
     color: "blue",
@@ -60,7 +60,7 @@ export const tools: ToolDef[] = [
   },
   {
     id: "images",
-    title: "Конвертер изображений",
+    title: "Image Converter",
     description: "PNG, JPG, WEBP, GIF, BMP, AVIF, SVG",
     icon: Images,
     color: "purple",
@@ -70,8 +70,8 @@ export const tools: ToolDef[] = [
   },
   {
     id: "merge",
-    title: "Объединить PDF",
-    description: "Несколько PDF в один",
+    title: "Merge PDF",
+    description: "Several PDFs into one",
     icon: FileStack,
     color: "red",
     category: 3,
@@ -80,7 +80,7 @@ export const tools: ToolDef[] = [
   },
   {
     id: "tables",
-    title: "Конвертер таблиц",
+    title: "Table Converter",
     description: "XLSX, CSV, TSV, JSON",
     icon: Sheet,
     color: "green",
@@ -90,8 +90,8 @@ export const tools: ToolDef[] = [
   },
   {
     id: "compress",
-    title: "Сжать изображения",
-    description: "Уменьшение размера файла",
+    title: "Compress Images",
+    description: "Reduce file size",
     icon: Minimize2,
     color: "orange",
     category: 2,
@@ -100,8 +100,8 @@ export const tools: ToolDef[] = [
   },
   {
     id: "split",
-    title: "Разделить PDF",
-    description: "Извлечение страниц",
+    title: "Split PDF",
+    description: "Extract pages",
     icon: Scissors,
     color: "red",
     category: 3,
@@ -110,7 +110,7 @@ export const tools: ToolDef[] = [
   },
   {
     id: "text",
-    title: "Текст и HTML",
+    title: "Text and HTML",
     description: "TXT, Markdown, HTML → DOCX, PDF, HTML, MD",
     icon: FileType2,
     color: "blue",
@@ -120,8 +120,8 @@ export const tools: ToolDef[] = [
   },
   {
     id: "photo",
-    title: "Изображения в PDF",
-    description: "JPG, PNG, WEBP и др. → PDF",
+    title: "Images to PDF",
+    description: "JPG, PNG, WEBP, etc. → PDF",
     icon: BookImage,
     color: "purple",
     category: 2,
@@ -130,8 +130,8 @@ export const tools: ToolDef[] = [
   },
   {
     id: "render",
-    title: "PDF в изображения",
-    description: "PDF → PNG, JPG (150–300 DPI), DOCX по тексту",
+    title: "PDF to Images",
+    description: "PDF → PNG, JPG (150–300 DPI), DOCX from text",
     icon: Images,
     color: "red",
     category: 3,
@@ -140,8 +140,8 @@ export const tools: ToolDef[] = [
   },
   {
     id: "zip",
-    title: "Создать ZIP",
-    description: "Любые файлы в один архив",
+    title: "Create ZIP",
+    description: "Any files in one archive",
     icon: FileArchive,
     color: "orange",
     category: 4,
@@ -150,8 +150,8 @@ export const tools: ToolDef[] = [
   },
   {
     id: "unzip",
-    title: "Распаковать ZIP",
-    description: "Просмотр и скачивание файлов",
+    title: "Unzip",
+    description: "Browse and download files",
     icon: FolderOpen,
     color: "orange",
     category: 4,
@@ -160,8 +160,8 @@ export const tools: ToolDef[] = [
   },
   {
     id: "icons",
-    title: "Favicon и Base64",
-    description: "Иконки для сайта и код",
+    title: "Favicon and Base64",
+    description: "Icons for your site and code",
     icon: Braces,
     color: "green",
     category: 2,
@@ -170,7 +170,7 @@ export const tools: ToolDef[] = [
   },
   {
     id: "audio",
-    title: "Музыка и аудио",
+    title: "Music and Audio",
     description: "MP3, WAV, OGG, M4A, FLAC → MP3, WAV",
     icon: Music,
     color: "purple",
@@ -180,7 +180,7 @@ export const tools: ToolDef[] = [
   },
   {
     id: "notation",
-    title: "Ноты MuseScore и MusicXML",
+    title: "MuseScore and MusicXML Notation",
     description: ".mscz \u2194 .mscx, .mxl \u2194 .musicxml",
     icon: Music2,
     color: "purple",
@@ -190,8 +190,8 @@ export const tools: ToolDef[] = [
   },
   {
     id: "video",
-    title: "Видео в GIF",
-    description: "MP4, WebM, MOV → GIF или кадр JPG/PNG",
+    title: "Video to GIF",
+    description: "MP4, WebM, MOV → GIF or a JPG/PNG frame",
     icon: Clapperboard,
     color: "red",
     category: 6,
@@ -200,7 +200,7 @@ export const tools: ToolDef[] = [
   },
   {
     id: "html",
-    title: "HTML в PDF и текст",
+    title: "HTML to PDF and Text",
     description: "HTML → PDF, Markdown, TXT, DOCX",
     icon: Globe,
     color: "blue",
@@ -210,8 +210,8 @@ export const tools: ToolDef[] = [
   },
   {
     id: "qr",
-    title: "QR-код из текста",
-    description: "Текст или ссылка → PNG / SVG код",
+    title: "QR Code from Text",
+    description: "Text or link → PNG / SVG code",
     icon: QrCode,
     color: "green",
     category: 2,
@@ -221,14 +221,14 @@ export const tools: ToolDef[] = [
 ];
 
 export const names: Record<string, string> = {
-  merge: "Объединить PDF",
-  split: "Извлечь страницы",
-  zip: "Создать ZIP",
-  unzip: "Распаковать ZIP",
-  compress: "Сжать",
+  merge: "Merge PDF",
+  split: "Extract Pages",
+  zip: "Create ZIP",
+  unzip: "Unzip",
+  compress: "Compress",
   favicon: "Favicon Pack",
   base64: "Base64",
-  ico: "ICO-иконка",
+  ico: "ICO Icon",
   gif: "GIF",
 };
 
@@ -238,17 +238,17 @@ const EXT_ALIAS: Record<string, string> = {
   markdown: "md",
 };
 
-/** Расширение файла без точки, нормализованное (jpeg→jpg, markdown→md). */
+/** File extension without the dot, normalized (jpeg→jpg, markdown→md). */
 export function ext(file: { name: string }): string {
   const base = file.name.split(/[\\/]/).pop() ?? "";
   const i = base.lastIndexOf(".");
-  // Нет точки, имя вида ".gitignore" или точка в конце — расширения нет.
+  // No dot, a name like ".gitignore", or a trailing dot — no extension.
   if (i <= 0 || i === base.length - 1) return "";
   const s = base.slice(i + 1).toLowerCase();
   return EXT_ALIAS[s] ?? s;
 }
 
-/** Имя файла без расширения (для .tar.gz убирает оба суффикса). */
+/** File name without extension (strips both suffixes for .tar.gz). */
 export function stem(f: { name: string }): string {
   if (/\.tar\.gz$/i.test(f.name)) return f.name.replace(/\.tar\.gz$/i, "");
   const i = f.name.lastIndexOf(".");
@@ -297,7 +297,7 @@ const ACCEPT_EXTRA: Record<string, string[]> = {
   html: [".htm"],
 };
 
-/** Значение для атрибута accept у <input type=file>. */
+/** Value for the accept attribute of <input type=file>. */
 export function acceptFor(tool?: ToolDef): string | undefined {
   if (!tool || tool.input === "*") return undefined;
   const parts: string[] = [];
@@ -324,16 +324,16 @@ export const options = (files: File[], tool?: ToolDef) =>
           (t) => (!tool || tool === t) && files.every((f) => supports(t, f)),
         )
         .flatMap((t) => {
-          // Ноты: только родные пары .mscz<->.mscx и .mxl<->.musicxml
+          // Notation: only native pairs .mscz<->.mscx and .mxl<->.musicxml
           if (t.id === "notation" && files.length) {
             const allowed = NOTATION_PAIRS[ext(files[0])] ?? [];
             return t.output.split(" ").filter((o) => allowed.includes(o));
           }
           const outputs = t.output.split(" ");
-          // В ручном режиме (выбран конкретный инструмент) тот же формат
-          // на выходе разрешён: поворот JPG в JPG, обрезка MP3 в MP3,
-          // пересборка таблицы в XLSX и т.д. Фильтр «не тот же формат»
-          // нужен только в авто-режиме главной страницы.
+          // In manual mode (a specific tool is chosen) the same output format
+          // is allowed: rotate JPG to JPG, trim MP3 to MP3,
+          // rebuild a table as XLSX, etc. The "not the same format" filter
+          // is only needed in the home page auto mode.
           if (tool) return outputs;
           return outputs.filter(
             (o) =>
@@ -349,45 +349,45 @@ export type Orientation = "auto" | "portrait" | "landscape";
 export type PageSize = "a4" | "letter" | "fit";
 
 export type Settings = {
-  /** Качество JPEG/WebP и пережатие в PDF, 10–100. */
+  /** JPEG/WebP quality and PDF recompression, 10–100. */
   quality: number;
-  /** Поля в PDF, мм с каждой стороны. */
+  /** PDF margins, mm on each side. */
   margin: number;
-  /** Диапазон страниц для разделения: "1-3, 5". Пусто — все. */
+  /** Page range for splitting: "1-3, 5". Empty — all pages. */
   range: string;
-  /** Ориентация страниц PDF с фото. */
+  /** Orientation of PDF pages with photos. */
   orientation: Orientation;
-  /** Размер страниц PDF с фото. */
+  /** Size of PDF pages with photos. */
   pageSize: PageSize;
-  /** DPI рендера PDF → изображения. */
+  /** DPI for rendering PDF → images. */
   dpi: number;
-  /** Поворот изображений, градусов. */
+  /** Image rotation, degrees. */
   rotate: 0 | 90 | 180 | 270;
-  /** Зеркальное отражение по горизонтали. */
+  /** Mirror horizontally. */
   flip: boolean;
-  /** Ограничение длинной стороны, px. 0 — без ограничения. */
+  /** Longest-side limit, px. 0 — no limit. */
   maxSide: number;
-  /** Разделять PDF на отдельные файлы по страницам. */
+  /** Split the PDF into separate single-page files. */
   splitEach: boolean;
-  /** Битрейт MP3, кбит/с. */
+  /** MP3 bitrate, kbps. */
   bitrate: number;
-  /** Громкость аудио, %. */
+  /** Audio volume, %. */
   volume: number;
-  /** Сводить аудио в моно. */
+  /** Mix audio down to mono. */
   mono: boolean;
-  /** Скорость аудио (тон меняется вместе со скоростью). */
+  /** Audio speed (pitch changes with speed). */
   speed: number;
-  /** Начало обрезки аудио, секунды. */
+  /** Audio trim start, seconds. */
   trimStart: number;
-  /** Конец обрезки аудио, секунды (0 — до конца файла). */
+  /** Audio trim end, seconds (0 — to the end of the file). */
   trimEnd: number;
-  /** Длительность GIF из видео, секунды. */
+  /** GIF duration from video, seconds. */
   videoSeconds: number;
-  /** Кадров в секунду в GIF. */
+  /** Frames per second in GIF. */
   videoFps: number;
 };
 
-/** Колбэк прогресса конвертации: 0–100. */
+/** Conversion progress callback: 0–100. */
 export type Progress = (n: number) => void;
 
 export const defaultSettings: Settings = {
@@ -411,22 +411,22 @@ export const defaultSettings: Settings = {
   videoFps: 12,
 };
 
-/** Мягкие защиты от случайной загрузки, которая положит вкладку. */
+/** Soft guards against an accidental upload that would freeze the tab. */
 export const MAX_FILES = 200;
 export const MAX_FILE_BYTES = 512 * 1024 * 1024;
 export const MAX_TOTAL_BYTES = 2 * 1024 * 1024 * 1024;
 
 export function size(n: number): string {
-  if (!Number.isFinite(n) || n < 0) return "0 Б";
+  if (!Number.isFinite(n) || n < 0) return "0 B";
   const fmt = (v: number, unit: string) =>
-    v.toFixed(1).replace(/\.0$/, "").replace(".", ",") + " " + unit;
-  if (n < 1024) return `${Math.round(n)} Б`;
-  if (n < 1048576) return fmt(n / 1024, "КБ");
-  if (n < 1073741824) return fmt(n / 1048576, "МБ");
-  return fmt(n / 1073741824, "ГБ");
+    v.toFixed(1).replace(/\.0$/, "") + " " + unit;
+  if (n < 1024) return `${Math.round(n)} B`;
+  if (n < 1048576) return fmt(n / 1024, "KB");
+  if (n < 1073741824) return fmt(n / 1048576, "MB");
+  return fmt(n / 1073741824, "GB");
 }
 
-/** Расширение по MIME-типу результата (браузер может вернуть другой тип). */
+/** Extension by result MIME type (the browser may return another type). */
 export function extForMime(mime: string): string {
   const map: Record<string, string> = {
     "image/jpeg": "jpg",

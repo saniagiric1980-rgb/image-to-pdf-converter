@@ -10,7 +10,7 @@ function pages(range: string, total: number) {
     const a = Number(match?.[1]);
     const b = Number(match?.[2] ?? a);
     if (!match || a < 1 || b < a || b > total)
-      throw Error(`Укажите страницы от 1 до ${total}, например 1-3, 5`);
+      throw Error(`Enter page numbers from 1 to ${total}, e.g. 1-3, 5.`);
     for (let i = a; i <= b; i++) list.push(i - 1);
   }
   return list;
@@ -22,15 +22,15 @@ async function loadDoc(file: File) {
   } catch (e) {
     const msg = String((e as Error)?.message ?? e);
     if (/encrypt|password/i.test(msg))
-      throw Error("Файл защищён паролем. Снимите защиту и повторите.");
-    throw Error("Не удалось прочитать PDF. Возможно, файл повреждён.");
+      throw Error("This file is password-protected. Remove the protection and try again.");
+    throw Error("Couldn't read the PDF. The file may be corrupted.");
   }
 }
 
 /**
- * Объединение PDF (range пустой, splitEach=false) и разделение:
- * - splitEach=false: один PDF с выбранными страницами;
- * - splitEach=true: отдельный PDF на каждую страницу.
+ * Merging PDFs (empty range, splitEach=false) and splitting:
+ * - splitEach=false: one PDF with the selected pages;
+ * - splitEach=true: a separate PDF per page.
  */
 export async function editPdf(
   files: File[],
@@ -38,7 +38,7 @@ export async function editPdf(
   progress: Progress,
   splitEach = false,
 ) {
-  if (!files.length) throw Error("Нет файлов");
+  if (!files.length) throw Error("No files");
 
   if (splitEach) {
     const results: File[] = [];
@@ -50,7 +50,7 @@ export async function editPdf(
       loaded.push({ file, doc, indices });
       totalPages += indices.length;
     }
-    if (!totalPages) throw Error("Не выбрано ни одной страницы");
+    if (!totalPages) throw Error("No pages selected");
     let done = 0;
     for (const { file, doc, indices } of loaded) {
       for (const idx of indices) {
@@ -78,7 +78,7 @@ export async function editPdf(
     for (const page of await out.copyPages(doc, indices)) out.addPage(page);
     progress((95 * (i + 1)) / files.length);
   }
-  if (!out.getPageCount()) throw Error("Не выбрано ни одной страницы");
+  if (!out.getPageCount()) throw Error("No pages selected");
   return [
     new File(
       [new Uint8Array(await out.save())],
