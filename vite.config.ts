@@ -16,4 +16,8 @@ export default defineConfig({
       "@": path.resolve(__dirname, "src"),
     },
   },
+  // 0.0.0.0 — чтобы dev/preview были доступны не только с localhost
+  // (важно для превью в контейнерах и удалённой разработке).
+  server: { host: "0.0.0.0", allowedHosts: true },
+  preview: { host: "0.0.0.0", allowedHosts: true },
 });

@@ -3,12 +3,12 @@ import { jsPDF } from "jspdf";
 import type { Progress } from "../catalog";
 
 /**
- * Рендерит готовую HTML-страницу в PDF через скрытый iframe + html2canvas.
- * Безопасность: разметку перед встраиванием санитизирует вызывающий код
- * (DOMPurify), а CSP внутри страницы запрещает скрипты и внешние ресурсы.
+ * Renders a finished HTML page to PDF via a hidden iframe + html2canvas.
+ * Security: the caller sanitizes markup before embedding (DOMPurify),
+ * and the page CSP forbids scripts and external resources.
  *
- * Важно: height:1px у iframe и присвоение srcdoc ДО append — с другим
- * порядком html2canvas не видит высоту документа и зависает (проверено).
+ * Important: height:1px on the iframe and assigning srcdoc BEFORE append —
+ * with any other order html2canvas can't see the document height and hangs (verified).
  */
 export async function htmlToPdf(
   page: string,
@@ -17,15 +17,15 @@ export async function htmlToPdf(
 ): Promise<File[]> {
   progress(20);
   const frame = document.createElement("iframe");
-  // Без sandbox: нужен доступ к contentDocument для html2canvas.
-  // Безопасность обеспечивают CSP в самой странице (default-src 'none')
-  // и санитизация HTML перед встраиванием (DOMPurify у вызывающего кода).
+  // No sandbox: html2canvas needs access to contentDocument.
+  // Safety comes from the in-page CSP (default-src 'none')
+  // and HTML sanitization before embedding (DOMPurify in the caller).
   frame.style.cssText =
     "position:fixed;left:-9999px;top:0;width:700px;height:1px;border:0";
   try {
     await new Promise<void>((resolve, reject) => {
       const timer = window.setTimeout(
-        () => reject(Error("Документ слишком большой для предпросмотра")),
+        () => reject(Error("The document is too large to preview")),
         30000,
       );
       frame.onload = () => {
@@ -34,7 +34,7 @@ export async function htmlToPdf(
       };
       frame.onerror = () => {
         window.clearTimeout(timer);
-        reject(Error("Не удалось открыть документ"));
+        reject(Error("Couldn't open the document"));
       };
       frame.srcdoc = page;
       document.body.append(frame);
