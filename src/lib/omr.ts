@@ -41,6 +41,8 @@ interface ONote {
   octave: number;
   alter?: number;
   accidental?: string; // explicit glyph: sharp | flat | natural
+  tieStart?: boolean;
+  tieStop?: boolean;
 }
 interface OEvent {
   rest: boolean;
@@ -1102,6 +1104,64 @@ function analyzePage(img: ImageData): OStaff[][] {
         }
       }
       measures = measures.map((m) => (m.length ? m : [wholeRest(quartersPerMeasure)]));
+
+      // Ties: a thin arc component bridging two consecutive
+      // same-pitch notes (slurs over differing pitches are not ties).
+      {
+        const flatEvs = measures.flat() as (OEvent & { x: number })[];
+        const usedArcs = new Set<Comp>();
+        for (let i = 0; i + 1 < flatEvs.length; i++) {
+          const e1 = flatEvs[i];
+          const e2 = flatEvs[i + 1];
+          if (e1.rest || e2.rest) continue;
+          for (const n1 of e1.notes) {
+            if (n1.tieStart) continue;
+            const n2 = e2.notes.find(
+              (n) =>
+                n.step === n1.step &&
+                n.octave === n1.octave &&
+                (n.alter ?? 0) === (n1.alter ?? 0),
+            );
+            if (!n2) continue;
+            const dia = n1.octave * 7 + STEPS.indexOf(n1.step);
+            const hcy = st.bottom - (dia - baseIndex) * (s / 2);
+            for (const ac of glyphLab.comps) {
+              if (usedArcs.has(ac) || nearestStaff(ac.cy) !== siGlobal) continue;
+              // Exclude glyph-layer head+stem constructs (they contain
+              // a whole head), but not arcs merely clipping a corner.
+              if (
+                heads.some((hd) => {
+                  const ox = Math.min(ac.maxX, hd.maxX) - Math.max(ac.minX, hd.minX) + 1;
+                  const oy = Math.min(ac.maxY, hd.maxY) - Math.max(ac.minY, hd.minY) + 1;
+                  return ox > 0.35 * s && oy > 0.25 * s;
+                })
+              )
+                continue;
+              const aw = wOf(ac);
+              const ah = hOf(ac);
+              const gapX = e2.x - e1.x;
+              if (aw < 0.4 * gapX || aw > gapX + 0.8 * s || ah < 0.2 * s || ah > 1.0 * s) continue;
+              const fillA = ac.count / (aw * ah);
+              if (fillA < 0.1 || fillA > 0.6) continue;
+              if (ac.minX < e1.x + 0.1 * s || ac.minX > e1.x + 1.6 * s) continue;
+              if (ac.maxX < e2.x - 1.6 * s || ac.maxX > e2.x + 0.3 * s) continue;
+              if (Math.abs(ac.cy - hcy) > 1.15 * s) continue;
+              if (
+                myBeams.some(
+                  (bm) =>
+                    ac.minX <= bm.maxX && ac.maxX >= bm.minX &&
+                    ac.minY <= bm.maxY && ac.maxY >= bm.minY,
+                )
+              )
+                continue;
+              n1.tieStart = true;
+              n2.tieStop = true;
+              usedArcs.add(ac);
+              break;
+            }
+          }
+        }
+      }
       return {
         clef: (staffPos === 1 ? "F" : "G") as "G" | "F",
         keyFifths: keyFifths || undefined,
@@ -1192,7 +1252,12 @@ function buildMusicXml(systems: OStaff[][]): string {
               inner += `<note><rest${ev.measureRest ? ' measure="yes"' : ""}/><duration>${dur}</duration><voice>1</voice><type>${ev.measureRest ? "whole" : ev.type}</type>${dotXml}</note>`;
             } else {
               ev.notes.forEach((n, ni) => {
-                inner += `<note>${ni > 0 ? "<chord/>" : ""}<pitch><step>${n.step}</step>${n.alter ? `<alter>${n.alter}</alter>` : ""}<octave>${n.octave}</octave></pitch><duration>${dur}</duration><voice>1</voice><type>${ev.type}</type>${dotXml}${n.accidental ? `<accidental>${n.accidental}</accidental>` : ""}</note>`;
+                const tieXml = `${n.tieStop ? '<tie type="stop"/>' : ""}${n.tieStart ? '<tie type="start"/>' : ""}`;
+                const tiedXml =
+                  n.tieStop || n.tieStart
+                    ? `<notations>${n.tieStop ? '<tied type="stop"/>' : ""}${n.tieStart ? '<tied type="start"/>' : ""}</notations>`
+                    : "";
+                inner += `<note>${ni > 0 ? "<chord/>" : ""}<pitch><step>${n.step}</step>${n.alter ? `<alter>${n.alter}</alter>` : ""}<octave>${n.octave}</octave></pitch><duration>${dur}</duration>${tieXml}<voice>1</voice><type>${ev.type}</type>${dotXml}${n.accidental ? `<accidental>${n.accidental}</accidental>` : ""}${tiedXml}</note>`;
               });
             }
           }
