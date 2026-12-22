@@ -43,6 +43,7 @@ interface ONote {
   accidental?: string; // explicit glyph: sharp | flat | natural
   tieStart?: boolean;
   dynamics?: string[];
+  articulations?: string[];
   slurStart?: boolean;
   slurStop?: boolean;
   tieStop?: boolean;
@@ -779,7 +780,31 @@ function analyzePage(img: ImageData): OStaff[][] {
         const aspect = w / h;
         if (aspect < 0.6 || aspect > 2.6) return false;
         const fill = c.count / (w * h);
-        return fill > 0.22 && fill < 0.95;
+        if (!(fill > 0.22 && fill < 0.95)) return false;
+        // Accent/marcato glyphs can pass the size gates; a real
+        // (possibly open) head has ink at the top/bottom midpoints
+        // of its bbox, an accent or marcato does not.
+        if (fill < 0.55 && w >= 1.05 * s) {
+          const id = headsAll.indexOf(c);
+          if (id >= 0) {
+            const inkAt = (x: number, y: number) =>
+              inkLab.label[y * W + x] === id;
+            const midInk = (y0: number, y1: number) => {
+              const mx0 = c.minX + Math.floor(0.35 * w);
+              const mx1 = c.minX + Math.floor(0.65 * w);
+              for (let y = y0; y <= y1; y++)
+                for (let x = mx0; x <= mx1; x++) if (inkAt(x, y)) return true;
+              return false;
+            };
+            const topMid = midInk(c.minY, c.minY + Math.max(1, Math.floor(0.08 * h)));
+            const botMid = midInk(
+              c.maxY - Math.max(1, Math.floor(0.08 * h)),
+              c.maxY,
+            );
+            if (!(topMid && botMid)) return false;
+          }
+        }
+        return true;
       });
       // Merged heads: two heads a third apart often touch into one
       // tall component; a head can also stay glued to flags above or
@@ -1145,6 +1170,7 @@ function analyzePage(img: ImageData): OStaff[][] {
         x: number;
         accidental?: string;
         accAlter?: number;
+        articulations?: string[];
       }
       const baseIndex = staffPos === 1 ? 2 * 7 + 4 : 4 * 7 + 2; // bass G2=18, treble E4=30
       const centerFilled = (c: Comp): boolean => {
@@ -1278,6 +1304,7 @@ function analyzePage(img: ImageData): OStaff[][] {
         };
       });
 
+      const headNote = new Map<HeadInfo, ONote>();
       function eventFromHeads(list: HeadInfo[]): OEvent & { x: number } {
         const first = list[0];
         const hasStem = !!first.stem;
@@ -1288,15 +1315,19 @@ function analyzePage(img: ImageData): OStaff[][] {
         else if (level >= 2) type = "16th";
         else if (level === 1) type = "eighth";
         else type = "quarter";
+        const notes: ONote[] = list.map((h) => ({
+          step: h.step,
+          octave: h.octave,
+          ...(h.accidental
+            ? { alter: h.accAlter ?? 0, accidental: h.accidental }
+            : {}),
+        }));
+        const art = list.find((h) => h.articulations?.length)?.articulations;
+        if (art?.length && notes.length) notes[0].articulations = art;
+        notes.forEach((n, i) => headNote.set(list[i], n));
         return {
           rest: false,
-          notes: list.map((h) => ({
-            step: h.step,
-            octave: h.octave,
-            ...(h.accidental
-              ? { alter: h.accAlter ?? 0, accidental: h.accidental }
-              : {}),
-          })),
+          notes,
           type,
           dots: 0,
           quarters: TYPE_QUARTERS[type],
@@ -1323,6 +1354,7 @@ function analyzePage(img: ImageData): OStaff[][] {
       events.push(...restEvents);
 
       // Augmentation dots.
+      const usedDots = new Set<Comp>();
       for (const d of dots) {
         let bestEv: (OEvent & { x: number }) | undefined;
         let bestDx = Infinity;
@@ -1342,6 +1374,97 @@ function analyzePage(img: ImageData): OStaff[][] {
         if (bestEv && !bestEv.dots) {
           bestEv.dots = 1;
           bestEv.quarters *= 1.5;
+          usedDots.add(d);
+        }
+      }
+
+      // Articulations: staccato dots and tenuto/accent/marcato
+      // glyphs on the notehead side (opposite the stem).
+      {
+        const spreadOf = (ac: Comp, x0: number, x1: number) => {
+          const id = glyphLab.comps.indexOf(ac);
+          let mn = Infinity;
+          let mx = -Infinity;
+          for (let yy = ac.minY; yy <= ac.maxY; yy++)
+            for (let xx = x0; xx <= x1; xx++)
+              if (glyphLab.label[yy * W + xx] === id) {
+                if (yy < mn) mn = yy;
+                if (yy > mx) mx = yy;
+              }
+          return mx >= mn ? mx - mn : 0;
+        };
+        for (const hi of headInfos) {
+          const hc = hi.comp;
+          const stemUp = hi.stem ? hi.stem.minY < hc.minY - 0.3 * s : false;
+          const stemDown =
+            hi.stem && !stemUp ? hi.stem.maxY > hc.maxY + 0.3 * s : false;
+          const inZone = (ac: Comp) => {
+            if (Math.abs(ac.cx - hc.cx) > 0.7 * s) return false;
+            const below =
+              ac.cy >= hc.maxY - 0.15 * s && ac.cy <= hc.maxY + 2.2 * s;
+            const above =
+              ac.cy <= hc.minY + 0.35 * s && ac.cy >= hc.minY - 2.2 * s;
+            if (stemUp) return below;
+            if (stemDown) return above;
+            return below || above;
+          };
+          const arts: string[] = [];
+          for (const ac of glyphLab.comps) {
+            if (nearestStaff(ac.cy) !== siGlobal) continue;
+            if (!inZone(ac)) continue;
+            if (
+              myBeams.some(
+                (bm) =>
+                  ac.minX <= bm.maxX && ac.maxX >= bm.minX &&
+                  ac.minY <= bm.maxY && ac.maxY >= bm.minY,
+              )
+            )
+              continue;
+            const aw = wOf(ac);
+            const ah = hOf(ac);
+            const fill = ac.count / (aw * ah);
+            if (
+              aw >= 0.7 * s && aw <= 1.7 * s &&
+              ah >= 0.08 * s && ah <= 0.34 * s && fill > 0.5
+            ) {
+              arts.push("tenuto");
+              continue;
+            }
+            if (
+              aw >= 0.8 * s && aw <= 2.0 * s &&
+              ah >= 0.3 * s && ah <= 0.85 * s && fill >= 0.18 && fill <= 0.7 &&
+              spreadOf(ac, ac.minX, ac.minX + 1) > 0.55 * ah &&
+              spreadOf(ac, ac.maxX - 1, ac.maxX) < 0.4 * ah
+            ) {
+              arts.push("accent");
+              continue;
+            }
+            if (
+              aw >= 0.6 * s && aw <= 1.6 * s &&
+              ah >= 0.35 * s && ah <= 1.0 * s && fill >= 0.22 && fill <= 0.7 &&
+              spreadOf(ac, ac.minX, ac.minX + 1) < 0.6 * ah &&
+              spreadOf(ac, ac.maxX - 1, ac.maxX) < 0.6 * ah &&
+              spreadOf(ac, ac.minX, ac.maxX) > 0.7 * ah
+            ) {
+              arts.push("marcato");
+              continue;
+            }
+          }
+          if (!arts.length) {
+            for (const d of dots) {
+              if (usedDots.has(d)) continue;
+              if (inZone(d)) {
+                arts.push("staccato");
+                usedDots.add(d);
+                break;
+              }
+            }
+          }
+          if (arts.length) {
+            hi.articulations = [...new Set(arts)];
+            const on = headNote.get(hi);
+            if (on && !on.articulations) on.articulations = hi.articulations;
+          }
         }
       }
 
@@ -1811,9 +1934,15 @@ function buildMusicXml(systems: OStaff[][]): string {
               ev.notes.forEach((n, ni) => {
                 const tieXml = `${n.tieStop ? '<tie type="stop"/>' : ""}${n.tieStart ? '<tie type="start"/>' : ""}`;
                 const slurXml = `${n.slurStop ? '<slur type="stop"/>' : ""}${n.slurStart ? '<slur type="start"/>' : ""}`;
+                const articNames = (n.articulations ?? []).filter((a) =>
+                  ["staccato", "accent", "tenuto", "marcato", "strong-accent"].includes(a),
+                );
+                const articXml = articNames.length
+                  ? `<articulations>${articNames.map((a) => `<${a}/>`).join("")}</articulations>`
+                  : "";
                 const tiedXml =
-                  n.tieStop || n.tieStart || n.slurStop || n.slurStart
-                    ? `<notations>${n.tieStop ? '<tied type="stop"/>' : ""}${n.tieStart ? '<tied type="start"/>' : ""}${slurXml}</notations>`
+                  n.tieStop || n.tieStart || n.slurStop || n.slurStart || articXml
+                    ? `<notations>${n.tieStop ? '<tied type="stop"/>' : ""}${n.tieStart ? '<tied type="start"/>' : ""}${slurXml}${articXml}</notations>`
                     : "";
                 const tmXml = ev.timeModification
                   ? `<time-modification><actual-notes>${ev.timeModification.actual}</actual-notes><normal-notes>${ev.timeModification.normal}</normal-notes></time-modification>`
