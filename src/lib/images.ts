@@ -1,3 +1,4 @@
+import heic2any from "heic2any";
 import { extForMime, stem } from "../catalog";
 
 export interface ImageOptions {
@@ -19,20 +20,49 @@ interface Decoded {
 }
 
 export const FRIENDLY_DECODE_ERROR =
-  "The browser couldn't open this image. If it's a HEIC photo from an iPhone, save it as JPG (in the Photos app) and try again.";
+  "The browser couldn't open this image. The file may be damaged or in an unsupported format — try converting it from the app that created it.";
+
+/** iPhone HEIC/HEIF photos: most browsers can't decode them natively. */
+export function isHeicFile(file: File): boolean {
+  return (
+    /\.(heic|heif)$/i.test(file.name) ||
+    file.type === "image/heic" ||
+    file.type === "image/heif"
+  );
+}
 
 /**
  * Decodes an image honoring EXIF orientation (phone photos
  * no longer lie sideways). The square crop for favicon happens
  * later in renderToCanvas via a source rect — the source isn't stretched.
+ * HEIC/HEIF files are first transcoded to JPEG with libheif (heic2any),
+ * which is slower but works in every browser — this is what makes
+ * "HEIC to JPG" conversions possible without any server.
  */
 async function decodeImage(file: File): Promise<Decoded> {
+  let src: File = file;
+  if (isHeicFile(file)) {
+    try {
+      const converted = await heic2any({
+        blob: file,
+        toType: "image/jpeg",
+        quality: 0.92,
+      });
+      const blob = Array.isArray(converted) ? converted[0] : converted;
+      if (!blob) throw Error("HEIC conversion produced no image");
+      src = new File([blob], "photo.jpg", { type: "image/jpeg" });
+    } catch {
+      throw Error(
+        "Couldn't decode this HEIC photo. The file may be damaged or use an unsupported HEIC profile (10-bit HDR photos from newer iPhones can fail) — try saving a JPG copy in the Photos app.",
+      );
+    }
+  }
   if (typeof createImageBitmap === "function") {
     try {
       const opts: ImageBitmapOptions = {
         imageOrientation: "from-image",
       } as ImageBitmapOptions;
-      const bitmap = await createImageBitmap(file, opts);
+      const bitmap = await createImageBitmap(src, opts);
       return {
         source: bitmap,
         width: bitmap.width,
@@ -43,7 +73,7 @@ async function decodeImage(file: File): Promise<Decoded> {
       // Fall back to <img> below — a different decoder path.
     }
   }
-  const url = URL.createObjectURL(file);
+  const url = URL.createObjectURL(src);
   const img = new Image();
   img.src = url;
   try {

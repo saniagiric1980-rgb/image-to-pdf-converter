@@ -26,7 +26,7 @@ import {
  * Clean black-on-white exports and scans recognize best.
  */
 
-export const OMR_EXTS = ["pdf", "png", "jpg", "webp", "gif", "bmp", "avif", "svg"];
+export const OMR_EXTS = ["pdf", "png", "jpg", "webp", "gif", "bmp", "avif", "svg", "heic", "heif"];
 export const NOTATION_OUTPUTS = ["mscz", "mscx", "mxl", "musicxml"];
 
 const TYPE_QUARTERS: Record<string, number> = {

@@ -97,6 +97,23 @@ eq("notation png→musicxml (OCR)", options([F("a.png")], notation).includes("mu
 eq("notation jpg→mscz (OCR)", options([F("a.jpeg")], notation).includes("mscz"), true);
 check("notation supports pdf input", supports(notation, F("a.pdf")));
 check("notation supports png input", supports(notation, F("a.png")));
+eq("notation heic→mscz (OCR)", options([F("a.heic")], notation).includes("mscz"), true);
+
+console.log("HEIC и видео→MP3");
+const photo = tools.find((t) => t.id === "photo")!;
+const video = tools.find((t) => t.id === "video")!;
+check("images supports heic", supports(images, F("IMG_0001.HEIC")));
+check("images supports heif", supports(images, F("a.heif")));
+check("photo supports heic", supports(photo, F("a.heic")));
+eq("images heic→jpg allowed", options([F("a.heic")], images).includes("jpg"), true);
+eq("images heic→png allowed", options([F("a.heic")], images).includes("png"), true);
+eq("photo heic→pdf allowed", options([F("a.heic")], photo).includes("pdf"), true);
+eq("photo jpg→pdf allowed", options([F("a.jpg")], photo).includes("pdf"), true);
+eq("video mp4→mp3 allowed", options([F("a.mp4")], video).includes("mp3"), true);
+eq("video webm→mp3 allowed", options([F("a.webm")], video).includes("mp3"), true);
+eq("video mp4→gif allowed", options([F("a.mp4")], video).includes("gif"), true);
+eq("auto heic has jpg", options([F("a.heic")]).includes("jpg"), true);
+eq("word docx→pdf in auto", options([F("a.docx")]).includes("pdf"), true);
 
 console.log("parseHash");
 eq("home", parseHash("#/"), { name: "home" });

@@ -57,7 +57,7 @@ function friendlyError(e: unknown): string {
   if (/encrypt|password/i.test(msg))
     return "This file is password-protected. Remove the protection and try again.";
   if (/decode|unsupported|couldn'?t open|could not open/i.test(msg))
-    return "The browser couldn't open this file. Try another format (for HEIC photos from iPhone, save as JPG first).";
+    return "The browser couldn't open this file. The format may be unsupported or the file damaged — try JPG, PNG, MP3, MP4 or PDF.";
   if (/corrupt|invalid.*zip|zip.*corrupt/i.test(msg))
     return "The file is damaged or is not a valid ZIP archive.";
   if (/unexpected token|json/i.test(msg))
@@ -274,7 +274,7 @@ export function Workspace({
   const isPdfRender = fromExt === "pdf" && (to === "png" || to === "jpg");
   const isOcrNotation =
     ["mscz", "mscx", "mxl", "musicxml"].includes(to) &&
-    ["pdf", "png", "jpg", "webp", "gif", "bmp", "avif", "svg"].includes(fromExt);
+    ["pdf", "png", "jpg", "webp", "gif", "bmp", "avif", "svg", "heic", "heif"].includes(fromExt);
   const grouped = isPhotoPdf || to === "merge" || to === "zip" || isOcrNotation;
   const isAudio =
     AUDIO_EXTS.includes(fromExt) && (to === "mp3" || to === "wav");

@@ -4,18 +4,21 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
-    <title>Forma — online file converter: images to PDF, Word to PDF, tables and archives</title>
+    <title>Forma — Word to PDF, JPG to PDF, HEIC to JPG, video to MP3 converter online (free)</title>
     <meta
       name="description"
-      content="Free file converter right in your browser: images to PDF, Word to PDF, PDF to images, XLSX/CSV/JSON tables, ZIP archives. No server uploads, watermarks or sign-up."
+      content="Free online converter in your browser: Word (DOCX) to PDF, JPG/PNG/HEIC photos to PDF or JPG, PDF to images, video to MP3/GIF, audio, tables and ZIP. No uploads, no watermarks, no sign-up."
     />
     <meta
       name="keywords"
-      content="file converter, images to pdf, word to pdf, pdf to jpg, merge pdf, split pdf, compress image, online zip, table converter"
+      content="word to pdf, jpg to pdf, heic to jpg, pdf to jpg, video to mp3, online file converter, merge pdf, split pdf, compress image, online zip, table converter, конвертер word в pdf, jpg в pdf, heic в jpg, видео в mp3, перевести word в pdf онлайн, конвертировать jpg в pdf бесплатно, онлайн конвертер файлов"
     />
     <meta name="author" content="Forma" />
     <meta name="robots" content="index, follow" />
-    <!-- Replace with the real site address and uncomment:
+    <!-- Replace with the real site address and uncomment.
+    Also replace "your-domain.example" in public/robots.txt and
+    public/sitemap.xml, then submit both to Google Search Console
+    and Yandex Webmaster:
     <link rel="canonical" href="https://your-domain.example/" />
     -->
 
@@ -24,17 +27,73 @@
 
     <meta property="og:type" content="website" />
     <meta property="og:locale" content="en_US" />
-    <meta property="og:title" content="Forma — online file converter" />
+    <meta property="og:title" content="Forma — Word to PDF, JPG to PDF, HEIC to JPG, video to MP3" />
     <meta
       property="og:description"
-      content="Images to PDF, Word to PDF, tables and archives — right in your browser, no server and no watermarks."
+      content="Free converter in your browser: Word to PDF, JPG to PDF, HEIC to JPG, PDF to JPG, video to MP3/GIF. No uploads, watermarks or sign-up."
     />
     <meta name="twitter:card" content="summary" />
-    <meta name="twitter:title" content="Forma — online file converter" />
+    <meta name="twitter:title" content="Forma — free online file converter" />
     <meta
       name="twitter:description"
-      content="Convert documents, images and archives locally in your browser. Fast, private and free."
+      content="Word to PDF, JPG to PDF, HEIC to JPG, video to MP3 — right in your browser. Fast, private and free."
     />
+
+    <!-- Structured data for search engines: site + app + FAQ -->
+    <script type="application/ld+json">
+    {
+      "@context": "https://schema.org",
+      "@graph": [
+        {
+          "@type": "WebSite",
+          "name": "Forma",
+          "description": "Free online file converter: Word to PDF, JPG to PDF, HEIC to JPG, PDF to JPG, video to MP3/GIF, audio, tables and archives — all in your browser."
+        },
+        {
+          "@type": "WebApplication",
+          "name": "Forma File Converter",
+          "applicationCategory": "UtilitiesApplication",
+          "operatingSystem": "Any (web browser)",
+          "browserRequirements": "Requires JavaScript",
+          "isAccessibleForFree": true,
+          "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
+          "featureList": [
+            "Word (DOCX) to PDF",
+            "JPG, PNG, WebP, HEIC photos to PDF",
+            "HEIC to JPG",
+            "PDF to JPG/PNG images",
+            "Video (MP4/WebM/MOV) to MP3 audio and GIF",
+            "Merge and split PDF, compress images, tables, ZIP"
+          ]
+        },
+        {
+          "@type": "FAQPage",
+          "mainEntity": [
+            {
+              "@type": "Question",
+              "name": "How do I convert a Word document (DOCX) to PDF?",
+              "acceptedAnswer": { "@type": "Answer", "text": "Open the Word to PDF tool, add your .docx file and press Convert. The document is turned into a PDF entirely on your device — nothing is uploaded." }
+            },
+            {
+              "@type": "Question",
+              "name": "How do I convert JPG or PNG photos to PDF?",
+              "acceptedAnswer": { "@type": "Answer", "text": "Open the Images to PDF tool, add one or several JPG/PNG/WebP/HEIC photos and press Convert — you get one PDF with a page per photo." }
+            },
+            {
+              "@type": "Question",
+              "name": "How do I convert HEIC to JPG?",
+              "acceptedAnswer": { "@type": "Answer", "text": "Drop the HEIC/HEIF iPhone photo into the Image Converter tool and choose JPG. Forma decodes HEIC locally in your browser and converts it to JPG, PNG or WebP." }
+            },
+            {
+              "@type": "Question",
+              "name": "Can I extract MP3 audio from a video file?",
+              "acceptedAnswer": { "@type": "Answer", "text": "Yes — in the Video tool choose MP3 output for your MP4/WebM/MOV file. If the browser cannot open the audio track directly, the clip is played back and its sound recorded in real time." }
+            }
+          ]
+        }
+      ]
+    }
+    </script>
 
     <link
       rel="icon"

@@ -160,7 +160,7 @@ function encodeWav(buffer: AudioBuffer): Blob {
   return new Blob([out.buffer], { type: "audio/wav" });
 }
 
-function encodeMp3(
+export function encodeMp3(
   buffer: AudioBuffer,
   bitrate: number,
   progress: Progress,

@@ -51,7 +51,7 @@ export const tools: ToolDef[] = [
   {
     id: "word",
     title: "Word to PDF",
-    description: "DOCX → PDF, HTML, TXT",
+    description: "Word (DOCX) → PDF, HTML, TXT — free online",
     icon: FileText,
     color: "blue",
     category: 1,
@@ -61,11 +61,11 @@ export const tools: ToolDef[] = [
   {
     id: "images",
     title: "Image Converter",
-    description: "PNG, JPG, WEBP, GIF, BMP, AVIF, SVG",
+    description: "JPG, PNG, WEBP, GIF, BMP, AVIF, SVG, HEIC (iPhone) → JPG, PNG, WEBP",
     icon: Images,
     color: "purple",
     category: 2,
-    input: "jpg png webp gif bmp avif svg",
+    input: "jpg png webp gif bmp avif svg heic heif",
     output: "png jpg webp",
   },
   {
@@ -121,11 +121,11 @@ export const tools: ToolDef[] = [
   {
     id: "photo",
     title: "Images to PDF",
-    description: "JPG, PNG, WEBP, etc. → PDF",
+    description: "JPG, PNG, WEBP, HEIC photos → PDF",
     icon: BookImage,
     color: "purple",
     category: 2,
-    input: "jpg png webp gif bmp avif svg",
+    input: "jpg png webp gif bmp avif svg heic heif",
     output: "pdf",
   },
   {
@@ -185,18 +185,18 @@ export const tools: ToolDef[] = [
     icon: Music2,
     color: "purple",
     category: 5,
-    input: "mscz mscx mxl musicxml xml pdf png jpg webp gif bmp avif svg",
+    input: "mscz mscx mxl musicxml xml pdf png jpg webp gif bmp avif svg heic heif",
     output: "mscz mscx mxl musicxml",
   },
   {
     id: "video",
     title: "Video to GIF",
-    description: "MP4, WebM, MOV → GIF or a JPG/PNG frame",
+    description: "MP4, WebM, MOV → GIF, MP3 audio or a JPG/PNG frame",
     icon: Clapperboard,
     color: "red",
     category: 6,
     input: "mp4 webm mov",
-    output: "gif jpg png",
+    output: "gif jpg png mp3",
   },
   {
     id: "html",
@@ -266,6 +266,8 @@ const ACCEPT_MIME: Record<string, string> = {
   bmp: "image/bmp",
   avif: "image/avif",
   svg: "image/svg+xml",
+  heic: "image/heic",
+  heif: "image/heif",
   pdf: "application/pdf",
   docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   txt: "text/plain",
@@ -327,6 +329,8 @@ const NOTATION_PAIRS: Record<string, string[]> = {
   bmp: ["mscz", "musicxml", "mscx", "mxl"],
   avif: ["mscz", "musicxml", "mscx", "mxl"],
   svg: ["mscz", "musicxml", "mscx", "mxl"],
+  heic: ["mscz", "musicxml", "mscx", "mxl"],
+  heif: ["mscz", "musicxml", "mscx", "mxl"],
 };
 
 export const options = (files: File[], tool?: ToolDef) =>
@@ -448,6 +452,8 @@ export function extForMime(mime: string): string {
     "image/gif": "gif",
     "image/avif": "avif",
     "image/svg+xml": "svg",
+    "image/heic": "heic",
+    "image/heif": "heic",
     "application/pdf": "pdf",
     "application/zip": "zip",
     "text/plain": "txt",

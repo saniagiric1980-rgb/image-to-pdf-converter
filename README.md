@@ -8,7 +8,7 @@
 | Инструмент | Что умеет |
 |---|---|
 | Word в PDF | DOCX → PDF (рендер 2.5× в JPEG), HTML, TXT через mammoth + DOMPurify |
-| Конвертер изображений | JPG, PNG, WebP, GIF, BMP, AVIF, SVG → PNG/JPG/WebP; поворот 0/90/180/270°, отражение, ограничение стороны, EXIF-ориентация |
+| Конвертер изображений | JPG, PNG, WebP, GIF, BMP, AVIF, SVG, HEIC/HEIF (iPhone, декодируется локально через heic2any/libheif) → PNG/JPG/WebP; поворот 0/90/180/270°, отражение, ограничение стороны, EXIF-ориентация |
 | Изображения в PDF | A4 / Letter / по изображению; авто-ориентация по каждому фото; поля 0–40 мм; оригинальные JPG/PNG встраиваются **без пережатия** |
 | PDF в изображения | PNG/JPG на 150 / 200 / 300 DPI |
 | Объединить PDF | Несколько PDF в один, перетаскиванием меняется порядок |
@@ -18,7 +18,7 @@
 | Текст и HTML | TXT / Markdown / HTML → DOCX (с заголовками и ссылками), PDF, HTML, TXT, MD; HTML санитизируется DOMPurify |
 | HTML в PDF и текст | HTML → PDF, Markdown (Turndown), TXT, DOCX |
 | Музыка и аудио | MP3/WAV/OGG/M4A/FLAC → MP3 (битрейт 128–320) и WAV; обрезка по секундам, громкость, скорость, моно, длительность трека |
-| Видео в GIF | MP4/WebM/MOV → GIF (2–15 c, 8–24 к/с, до 480–4096 px) или один кадр JPG/PNG |
+| Видео в GIF и MP3 | MP4/WebM/MOV → GIF (2–15 c, 8–24 к/с, до 480–4096 px), один кадр JPG/PNG или MP3-дорожка (прямое декодирование, иначе запись звука в реальном времени) |
 | PDF в Word | PDF → DOCX по текстовому слою (страницы — разрывами); сканы без текста честно отклоняются |
 | MuseScore and MusicXML notation | .mscz/.mscx/.mxl/.musicxml/.xml → any of .mscz/.mscx/.mxl/.musicxml (containers lossless; MuseScore↔MusicXML via a basic note model); PDF/PNG/JPG sheet-music pages → .musicxml/.mscz via basic OMR (staff lines, noteheads, stems, beams; treble/bass by position, no key/accidentals) |
 | QR-код из текста | Текст/ссылка (файлом или вручную) → PNG до 4096 px или бесконечный SVG |

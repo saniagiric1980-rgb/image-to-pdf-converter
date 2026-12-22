@@ -62,10 +62,10 @@ export const INFO_PAGES: Record<InfoKind, { title: string; body: ReactNode }> = 
           prohibited by law.
         </p>
         <p>
-          Some formats have technical limits: browsers don't open HEIC on
-          every system, and very large files may run out of tab memory. In
-          such cases the service reports an error and suggests an
-          alternative.
+          Some formats have technical limits: HEIC photos are decoded
+          locally with a built-in codec, but very large files may run out
+          of tab memory. In such cases the service reports an error and
+          suggests an alternative.
         </p>
       </>
     ),
@@ -76,9 +76,10 @@ export const INFO_PAGES: Record<InfoKind, { title: string; body: ReactNode }> = 
       <>
         <p>
           Forma is a free file converter that runs entirely on your device:
-          images to PDF, Word to PDF, PDF to Word and images, tables, music
-          and video to GIF, HTML and Markdown, archives, merging and
-          splitting PDFs, QR codes and more — with no server uploads, no
+          Word to PDF, JPG and PNG photos to PDF, HEIC to JPG, PDF to Word
+          and images, tables, audio and video to MP3, video to GIF, HTML
+          and Markdown, archives, merging and splitting PDFs, QR codes,
+          sheet-music recognition and more — with no server uploads, no
           watermarks and no mandatory registration.
         </p>
         <p>
@@ -106,7 +107,23 @@ export const FAQ_ITEMS: [string, ReactNode][] = [
   ],
   [
     "My iPhone photo (HEIC) won't open. What should I do?",
-    "Chrome on Windows and Android can't decode HEIC. Open the photo in the Photos app on your iPhone and save a copy as JPG, or take a screenshot instead.",
+    "Just drop the HEIC/HEIF file into the Image Converter or Images to PDF tool — Forma decodes iPhone photos right in your browser (most browsers can't do it natively) and converts them to JPG, PNG or WebP, or puts them into a PDF. Very large photos and 10-bit HDR shots can still fail; in that case save a JPG copy in the Photos app.",
+  ],
+  [
+    "How do I convert a Word document (DOCX) to PDF?",
+    "Open the “Word to PDF” tool, add your .docx file and press Convert. The document is turned into a PDF entirely on your device — nothing is uploaded. The same tool can also save the document as HTML or plain text.",
+  ],
+  [
+    "How do I convert JPG or PNG photos to PDF?",
+    "Open the “Images to PDF” tool, add one or several JPG/PNG/WebP/HEIC photos and press Convert — you get one PDF with a page per photo. Original JPG and PNG files are embedded without recompression for maximum quality; use the quality and size settings if you need a smaller file.",
+  ],
+  [
+    "Can I extract MP3 audio from a video file?",
+    "Yes. In the “Video to GIF” tool you can also save the soundtrack as MP3: pick MP3 as the output format. If your browser can't open the video's audio track directly, the tool plays the clip and records the sound in real time, so conversion takes about as long as the video.",
+  ],
+  [
+    "Can I download YouTube videos as MP3 or MP4?",
+    "No — and be careful with sites that promise it. Forma works only with files already on your device and never contacts YouTube or any other server, so it cannot fetch streams from YouTube (browsers block that, and downloading from YouTube also violates its terms). If you already have a video file you own or have the rights to, Forma can extract its MP3 audio or save a GIF/frame from it.",
   ],
   [
     "Which audio formats are supported?",
