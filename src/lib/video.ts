@@ -90,6 +90,22 @@ export async function videoGif(
       ? Math.min(s.maxSide, video.videoWidth)
       : Math.min(480, video.videoWidth);
     const gif = GIFEncoder();
+    // One global palette for the whole GIF: quantizing every frame
+    // separately makes colors flicker/pulse between frames. Sample a
+    // few frames spread over the clip, quantize their pixels once,
+    // and reuse that palette everywhere.
+    const sampled: number[] = [];
+    for (const f of [0.05, 0.3, 0.55, 0.8, 0.97]) {
+      await seekTo(video, f * seconds);
+      const c = drawFrame(video, width);
+      const d = c.getContext("2d")!.getImageData(0, 0, c.width, c.height).data;
+      const px = c.width * c.height;
+      const stride = Math.max(1, Math.floor(px / 20000));
+      for (let p = 0; p < px; p += stride)
+        sampled.push(d[p * 4], d[p * 4 + 1], d[p * 4 + 2], 255);
+      c.width = 0;
+    }
+    const palette = quantize(new Uint8Array(sampled), 256);
     // If frames hit the cap (150), evenly stretch the time step
     // and frame delay — otherwise the GIF would be shorter than the chosen
     // duration (150/fps instead of the requested seconds).
@@ -101,7 +117,6 @@ export async function videoGif(
       const ctx = canvas.getContext("2d")!;
       const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
       const rgba = new Uint8Array(imageData.data);
-      const palette = quantize(rgba, 256);
       const index = applyPalette(rgba, palette);
       gif.writeFrame(index, canvas.width, canvas.height, {
         palette,

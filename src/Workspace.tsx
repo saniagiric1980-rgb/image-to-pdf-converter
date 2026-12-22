@@ -789,7 +789,7 @@ export function Workspace({
 
         {isAudio && (
           <p className="hint">
-            Trimming is by seconds from the start of the file. Speed also changes the pitch.
+            Trimming is by seconds from the start of the file. Speed changes the tempo while keeping the pitch.
             MP3 is encoded at the selected bitrate, WAV is lossless (the file will be
             larger, but with maximum quality).
           </p>
@@ -819,8 +819,8 @@ export function Workspace({
           <p className="hint">
             Sheet-music recognition is basic: clear black-on-white pages
             recognize best. The top staff of each system is read as treble
-            clef, the staff below as bass; key signatures and accidentals
-            are not read (C major), and rhythms are approximated from
+            clef, the staff below as bass; key signatures and some
+            accidentals are detected too, and rhythms are approximated from
             noteheads, stems and beams. For PDF pick 300 DPI for accuracy.
           </p>
         )}

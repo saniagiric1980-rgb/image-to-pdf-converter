@@ -91,8 +91,91 @@ export async function audioInfo(file: File): Promise<AudioInfo> {
 }
 
 /**
- * Processes audio in an OfflineAudioContext at 44100 Hz:
- * time trimming, speed (playbackRate — pitch changes), volume, mono.
+ * WSOLA time-stretch: changes tempo without changing pitch.
+ * All channels share grain positions (searched on channel 0) so the
+ * stereo image stays intact. speed>1 shortens, speed<1 lengthens.
+ * Tiny inputs (shorter than two windows) fall back to linear
+ * interpolation — inaudible on such fragments.
+ */
+export function wsola(
+  channels: Float32Array<ArrayBuffer>[],
+  speed: number,
+): Float32Array<ArrayBuffer>[] {
+  const srcLen = channels[0]?.length ?? 0;
+  if (!srcLen || speed === 1) return channels;
+  const outLen = Math.max(1, Math.round(srcLen / speed));
+  const stretch = (data: Float32Array) => {
+    const out = new Float32Array(outLen);
+    for (let i = 0; i < outLen; i++) {
+      const p = i * speed;
+      const j = Math.floor(p);
+      const f = p - j;
+      out[i] = (data[j] ?? 0) * (1 - f) + (data[j + 1] ?? 0) * f;
+    }
+    return out;
+  };
+  const WIN = 1024;
+  const HOP = WIN / 4;
+  if (srcLen < WIN * 2) return channels.map(stretch);
+
+  const ref = channels[0];
+  const outs = channels.map(() => new Float32Array(outLen + WIN));
+  const wsum = new Float32Array(outLen + WIN);
+  const winFn = new Float32Array(WIN);
+  for (let i = 0; i < WIN; i++)
+    winFn[i] = 0.5 - 0.5 * Math.cos((2 * Math.PI * i) / (WIN - 1));
+  const overlap = WIN - HOP;
+  const corrLen = Math.min(overlap, 384);
+  const searchR = WIN / 6;
+
+  let prevPos = 0;
+  for (let outPos = 0, frame = 0; outPos < outLen; outPos += HOP, frame++) {
+    let pos = frame === 0 ? 0 : prevPos + Math.round(HOP * speed);
+    if (frame > 0 && srcLen > WIN) {
+      // Classic WSOLA: near the expected position, pick the grain whose
+      // start best correlates with the natural continuation of the
+      // previous analysis grain (input[prevPos+HOP ..]).
+      const lo = Math.max(prevPos + 1, Math.round(pos - searchR));
+      const hi = Math.min(srcLen - WIN, Math.round(pos + searchR));
+      const refStart = prevPos + HOP;
+      let best = pos;
+      let bestScore = -Infinity;
+      for (let cand = lo; cand <= hi; cand++) {
+        let score = 0;
+        for (let i = 0; i < corrLen; i++)
+          score += (ref[refStart + i] ?? 0) * (ref[cand + i] ?? 0);
+        if (score > bestScore) {
+          bestScore = score;
+          best = cand;
+        }
+      }
+      pos = best;
+    }
+    pos = Math.max(0, Math.min(pos, Math.max(0, srcLen - WIN)));
+    for (let ch = 0; ch < channels.length; ch++) {
+      const inp = channels[ch];
+      const out = outs[ch];
+      for (let i = 0; i < WIN; i++) {
+        const o = outPos + i;
+        if (o >= outs[ch].length) break;
+        out[o] += (inp[pos + i] ?? 0) * winFn[i];
+        if (ch === 0) wsum[o] += winFn[i];
+      }
+    }
+    prevPos = pos;
+  }
+  return outs.map((out) => {
+    const res = out.slice(0, outLen);
+    for (let i = 0; i < outLen; i++)
+      if (wsum[i] > 1e-4) res[i] /= wsum[i];
+    return res;
+  });
+}
+
+/**
+ * Processes audio at 44100 Hz: time trimming and resampling via an
+ * OfflineAudioContext, tempo via WSOLA (pitch preserved), then
+ * mono downmix and volume on the raw samples.
  */
 async function renderProcessed(
   buf: AudioBuffer,
@@ -103,18 +186,56 @@ async function renderProcessed(
     s.trimEnd > start ? clamp(s.trimEnd, start + 0.05, buf.duration) : buf.duration;
   const speed = clamp(s.speed || 1, 0.25, 4);
   const sampleRate = 44100;
-  const channels = s.mono ? 1 : buf.numberOfChannels;
-  const length = Math.max(1, Math.ceil(((end - start) / speed) * sampleRate));
-  const off = new OfflineAudioContext(channels, length, sampleRate);
+  const segLen = Math.max(1, Math.ceil((end - start) * sampleRate));
+  const off = new OfflineAudioContext(buf.numberOfChannels, segLen, sampleRate);
   const src = off.createBufferSource();
   src.buffer = buf;
-  src.playbackRate.value = speed;
-  const gain = off.createGain();
-  gain.gain.value = clamp((s.volume || 100) / 100, 0, 3);
-  src.connect(gain);
-  gain.connect(off.destination);
+  src.connect(off.destination);
   src.start(0, start, end - start);
-  return off.startRendering();
+  const trimmed = await off.startRendering();
+
+  let data: Float32Array<ArrayBuffer>[] = [];
+  for (let ch = 0; ch < trimmed.numberOfChannels; ch++)
+    data.push(Float32Array.from(trimmed.getChannelData(ch)));
+  if (speed !== 1) data = wsola(data, speed);
+  if (s.mono && data.length > 1) {
+    const mono = new Float32Array(data[0].length);
+    for (const d of data)
+      for (let i = 0; i < mono.length; i++) mono[i] += d[i] / data.length;
+    data = [mono];
+  }
+  const gain = clamp((s.volume || 100) / 100, 0, 3);
+  if (gain !== 1)
+    for (const d of data)
+      for (let i = 0; i < d.length; i++) d[i] *= gain;
+
+  const wrapCtx = new OfflineAudioContext(data.length, data[0].length, sampleRate);
+  const rendered = wrapCtx.createBuffer(
+    data.length,
+    data[0].length,
+    sampleRate,
+  );
+  data.forEach((d, ch) => rendered.copyToChannel(d, ch));
+  // Anti-clipping guard: boosting volume (up to 3x) would otherwise slam
+  // samples into ±1 with harsh distortion. If the peak exceeds full
+  // scale, turn the whole buffer down just enough — quiet material is
+  // left untouched, loud peaks keep their relative dynamics.
+  let peak = 0;
+  for (let ch = 0; ch < rendered.numberOfChannels; ch++) {
+    const d = rendered.getChannelData(ch);
+    for (let i = 0; i < d.length; i++) {
+      const a = Math.abs(d[i]);
+      if (a > peak) peak = a;
+    }
+  }
+  if (peak > 0.999) {
+    const g = 0.999 / peak;
+    for (let ch = 0; ch < rendered.numberOfChannels; ch++) {
+      const d = rendered.getChannelData(ch);
+      for (let i = 0; i < d.length; i++) d[i] *= g;
+    }
+  }
+  return rendered;
 }
 
 function floatToInt16(input: Float32Array, out: Int16Array, offset: number) {

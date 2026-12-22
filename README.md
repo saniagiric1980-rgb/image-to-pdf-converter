@@ -20,7 +20,7 @@
 | Музыка и аудио | MP3/WAV/OGG/M4A/FLAC → MP3 (битрейт 128–320) и WAV; обрезка по секундам, громкость, скорость, моно, длительность трека |
 | Видео в GIF и MP3 | MP4/WebM/MOV → GIF (2–15 c, 8–24 к/с, до 480–4096 px), один кадр JPG/PNG или MP3-дорожка (прямое декодирование, иначе запись звука в реальном времени) |
 | PDF в Word | PDF → DOCX по текстовому слою (страницы — разрывами); сканы без текста честно отклоняются |
-| MuseScore and MusicXML notation | .mscz/.mscx/.mxl/.musicxml/.xml → any of .mscz/.mscx/.mxl/.musicxml (containers lossless; MuseScore↔MusicXML via a basic note model); PDF/PNG/JPG sheet-music pages → .musicxml/.mscz via basic OMR (staff lines, noteheads, stems, beams; treble/bass by position, no key/accidentals) |
+| MuseScore and MusicXML notation | .mscz/.mscx/.mxl/.musicxml/.xml → any of .mscz/.mscx/.mxl/.musicxml (containers lossless; MuseScore↔MusicXML via a note model keeping ties, beams, accidentals, articulations, dynamics, slurs, lyrics and grace notes; only layout/fonts simplified); PDF/PNG/JPG sheet-music pages → .musicxml/.mscz via basic OMR (staff lines, noteheads, stems, beams; treble/bass by position, no key/accidentals) |
 | QR-код из текста | Текст/ссылка (файлом или вручную) → PNG до 4096 px или бесконечный SVG |
 | Создать ZIP / Распаковать ZIP | STORE для уже сжатых форматов, защита от zip-bomb (512 МБ) и Zip Slip |
 | Favicon и Base64 | Набор иконок 16/32/180/192/512, файл .ico (16/32/48/256) и код Base64 |

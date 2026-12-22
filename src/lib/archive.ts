@@ -80,7 +80,7 @@ export async function archive(
     progress(((i + 1) / files.length) * 70);
   }
   const blob = await zip.generateAsync(
-    { type: "blob", compression: "DEFLATE" },
+    { type: "blob", compression: "DEFLATE", compressionOptions: { level: 9 } },
     (m) => progress(70 + m.percent * 0.3),
   );
   return [
