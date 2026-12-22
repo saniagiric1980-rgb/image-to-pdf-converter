@@ -143,7 +143,7 @@ export const FAQ_ITEMS: [string, ReactNode][] = [
   ],
   [
     "Can I convert sheet music to .mscz or .musicxml?",
-    "Yes. The notation tool accepts .mscz, .mscx, .mxl, .musicxml and .xml files and can save the result in any of these formats. Conversions inside a pair (.mscz↔.mscx, .mxl↔.musicxml) are lossless; MuseScore↔MusicXML conversion keeps notes, rhythms (including dots and simple tuplets), voices, staves, clefs, key and time signatures, but ties, beams and articulations may be simplified. It also recognizes sheet music from PDF pages and PNG/JPG images into .musicxml/.mscz — basically: clear black-on-white pages work best, the top staff is read as treble clef (the one below as bass), and key signatures and accidentals are not read.",
+    "Yes. The notation tool accepts .mscz, .mscx, .mxl, .musicxml and .xml files and can save the result in any of these formats. Conversions inside a pair (.mscz↔.mscx, .mxl↔.musicxml) are lossless; MuseScore↔MusicXML conversion keeps notes, rhythms (including dots and simple tuplets), voices, staves, clefs, key and time signatures, ties, beams, accidentals and common articulations — page layout, dynamics and slurs may still be simplified. It also recognizes sheet music from PDF pages and PNG/JPG images into .musicxml/.mscz — basically: clear black-on-white pages work best, the top staff is read as treble clef (the one below as bass), and key signatures and accidentals are not read.",
   ],
   [
     "How do I turn off personalized advertising?",

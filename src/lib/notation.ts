@@ -11,8 +11,9 @@ import { ext, stem, type Progress } from "../catalog";
  * MuseScore and MusicXML (.mscx↔.musicxml and their containers) go
  * through a shared note model: pitches (MIDI + tpc), rhythms with dots
  * and simple tuplets, multiple voices/staves/parts, clefs, key and time
- * signatures. Ties, beams, articulations and other notation detail are
- * not preserved in cross-conversions.
+ * signatures, plus ties, beams, explicit accidentals and common
+ * articulations. Layout, fonts, dynamics text, slurs, lyrics and other
+ * engraving detail are not preserved in cross-conversions.
  */
 
 const DIV = 480; // MusicXML divisions per quarter note in generated files
@@ -24,6 +25,9 @@ interface Tuplet {
 interface NNote {
   pitch: number; // MIDI
   tpc: number; // tonal pitch class (C=14) — keeps enharmonic spelling
+  tieStart?: boolean;
+  tieStop?: boolean;
+  accidental?: string; // canonical MusicXML name: sharp, flat, natural, double-sharp, flat-flat…
 }
 interface NEvent {
   rest: boolean;
@@ -33,6 +37,8 @@ interface NEvent {
   quarters: number; // actual length in quarter notes (tuplets applied)
   tuplet?: Tuplet;
   measureRest?: boolean;
+  beam?: "begin" | "continue" | "end";
+  articulations?: string[]; // canonical names (staccato, tenuto, accent…)
 }
 interface NMeasure {
   voices: NEvent[][];
@@ -106,6 +112,72 @@ function pitchFromTpc(pitch: number, tpc: number) {
 /** Fallback tpc from MIDI pitch class (sharp spelling) when tpc is absent. */
 function tpcFromMidi(pitch: number): number {
   return [14, 21, 16, 23, 18, 13, 20, 15, 22, 17, 24, 19][((pitch % 12) + 12) % 12];
+}
+
+/* ---------- ties / beams / accidentals / articulations ---------- */
+
+/** Length in whole-note units as a reduced fraction ("1/4", "3/8", "2") — MuseScore <fractions> form. */
+function fracStr(quarters: number): string {
+  const v = quarters / 4;
+  for (let d = 1; d <= 512; d++) {
+    const n = Math.round(v * d);
+    if (Math.abs(n / d - v) < 1e-9) return d === 1 ? `${n}` : `${n}/${d}`;
+  }
+  return `${Math.round(v * 1000)}/1000`;
+}
+
+const ALTER_TO_ACCID: Record<number, string> = {
+  1: "sharp", "-1": "flat", 2: "double-sharp", "-2": "flat-flat",
+};
+const MSCX_SUBTYPE_TO_ACCID: Record<string, string> = {
+  accidentalSharp: "sharp",
+  accidentalFlat: "flat",
+  accidentalNatural: "natural",
+  accidentalDoubleSharp: "double-sharp",
+  accidentalDoubleFlat: "flat-flat",
+};
+// MuseScore 3 stored the same names directly (sharp/flat/natural/…).
+const ACCID_TO_MSCX_SUBTYPE: Record<string, string> = Object.fromEntries(
+  Object.entries(MSCX_SUBTYPE_TO_ACCID).map(([k, v]) => [v, k]),
+);
+
+// Canonical (MusicXML) articulation name → MuseScore <Articulation name="…">.
+const ARTIC_TO_MSCX: Record<string, string> = {
+  staccato: "staccato",
+  staccatissimo: "staccatissimo",
+  tenuto: "tenuto",
+  accent: "accent",
+  "strong-accent": "accent",
+  marcato: "marcato",
+  portato: "portato",
+  "breath-mark": "breath",
+};
+const ARTIC_GATE: Record<string, number> = {
+  staccatissimo: 33, staccato: 50, portato: 67,
+};
+// MuseScore name → canonical when reading .mscx (identity except breath).
+const MSCX_TO_ARTIC: Record<string, string> = {
+  staccato: "staccato",
+  staccatissimo: "staccatissimo",
+  tenuto: "tenuto",
+  accent: "accent",
+  marcato: "marcato",
+  portato: "portato",
+  breath: "breath-mark",
+};
+const MUSICXML_ARTICS = new Set([
+  "accent", "strong-accent", "staccatissimo", "staccato", "tenuto", "marcato",
+]);
+
+/** Model articulations → MusicXML element names (portato expands to staccato+tenuto). */
+function musicxmlArtics(list: string[] | undefined): string[] {
+  const out: string[] = [];
+  for (const a of list ?? []) {
+    const names = a === "portato" ? ["staccato", "tenuto"] : [a];
+    for (const n of names)
+      if (MUSICXML_ARTICS.has(n) && !out.includes(n)) out.push(n);
+  }
+  return out;
 }
 
 function esc(s: string): string {
@@ -279,9 +351,42 @@ function parseMusicXml(text: string): NStaff[] {
             const alter = parseFloat(txt(pitchEl, "alter") || "0") || 0;
             const octave = intTxt(pitchEl, "octave") ?? 4;
             const note = musicPitch(step, alter, octave);
+            // Ties: <tie type="start|stop"/> and <notations><tied …/>
+            const notationsEl = kid(el, "notations");
+            let tieStart = false;
+            let tieStop = false;
+            const readTie = (ty: string) => {
+              if (ty === "start") tieStart = true;
+              if (ty === "stop") tieStop = true;
+            };
+            for (const t of kids(el, "tie")) readTie(t.getAttribute("type") || "");
+            if (notationsEl)
+              for (const t of kids(notationsEl, "tied"))
+                readTie(t.getAttribute("type") || "");
+            if (tieStart) note.tieStart = true;
+            if (tieStop) note.tieStop = true;
+            note.accidental =
+              txt(el, "accidental") || ALTER_TO_ACCID[alter] || undefined;
+            // Beam (first <beam> of the note) and articulations are event-level.
+            const beamTxt = (kid(el, "beam")?.textContent || "").trim();
+            const beam: NEvent["beam"] =
+              beamTxt === "begin" || beamTxt === "continue" || beamTxt === "end"
+                ? beamTxt
+                : undefined;
+            let articulations: string[] | undefined;
+            const articEl = notationsEl ? kid(notationsEl, "articulations") : undefined;
+            if (articEl) {
+              articulations = Array.from(articEl.childNodes)
+                .filter((n) => n.nodeType === 1)
+                .map((n) => (n as Element).localName);
+              if (!articulations.length) articulations = undefined;
+            }
             const last = list[list.length - 1];
             if (kid(el, "chord") && last && !last.rest) {
               last.notes.push(note);
+              if (beam && !last.beam) last.beam = beam;
+              if (articulations && !last.articulations)
+                last.articulations = articulations;
             } else {
               list.push({
                 rest: false,
@@ -290,6 +395,8 @@ function parseMusicXml(text: string): NStaff[] {
                 dots,
                 quarters,
                 tuplet,
+                beam,
+                articulations,
               });
             }
           }
@@ -349,6 +456,12 @@ function parseMscx(text: string): NStaff[] {
     }
   });
 
+  // MuseScore 4.8 ties: a <Tie> inside the starting note references the
+  // receiving note by <eid> (<endElement>). Collected here, resolved
+  // after all staves are parsed (notes are shared object references).
+  const notesByEid = new Map<string, NNote>();
+  const tieStopEids: string[] = [];
+
   const out: NStaff[] = kids(score, "Staff").map((staffEl, si) => {
     const mapped = byStaffId.get(staffEl.getAttribute("id") || "");
     const name =
@@ -387,6 +500,7 @@ function parseMscx(text: string): NStaff[] {
       for (const voiceEl of kids(measureEl, "voice")) {
         findAttrs(voiceEl);
         const events: NEvent[] = [];
+        const noBeam = new Set<NEvent>(); // chords with explicit <BeamMode>no</BeamMode>
         let curTuplet: Tuplet | undefined;
         let tupletLeft = 0;
         for (const node of Array.from(voiceEl.childNodes)) {
@@ -436,16 +550,102 @@ function parseMscx(text: string): NStaff[] {
           if (isRest) {
             events.push({ rest: true, notes: [], type, dots, quarters, tuplet, measureRest });
           } else {
+            // Beam grouping: <BeamMode>begin|begin16|mid|end</BeamMode>
+            const bm = (txt(el, "BeamMode") || "").trim();
+            const beam: NEvent["beam"] = bm.startsWith("begin")
+              ? "begin"
+              : bm === "mid"
+                ? "continue"
+                : bm === "end"
+                  ? "end"
+                  : undefined;
+            const articulations = kids(el, "Articulation")
+              .map((a) => MSCX_TO_ARTIC[a.getAttribute("name") || ""])
+              .filter((a): a is string => !!a);
             const notes: NNote[] = [];
             for (const nEl of kids(el, "Note")) {
               const pitch = intTxt(nEl, "pitch");
               if (pitch === null) continue;
               const tpc = intTxt(nEl, "tpc") ?? tpcFromMidi(pitch);
-              notes.push({ pitch, tpc });
+              const note: NNote = { pitch, tpc };
+              // Ties (MuseScore 4): <Spanner type="Tie"> with <next> (start)
+              // or <prev> (stop). MuseScore 3 legacy: a bare <Tie> = start.
+              for (const sp of kids(nEl, "Spanner")) {
+                if (sp.getAttribute("type") !== "Tie") continue;
+                if (kid(sp, "next")) note.tieStart = true;
+                if (kid(sp, "prev")) note.tieStop = true;
+                if (!kid(sp, "next") && !kid(sp, "prev") && kid(sp, "Tie"))
+                  note.tieStart = true;
+              }
+              const tieEl = kid(nEl, "Tie");
+              if (tieEl) {
+                note.tieStart = true;
+                // 4.8 form: the receiving note is named by <endElement>.
+                const endEid = (txt(tieEl, "endElement") || "").trim();
+                if (endEid) tieStopEids.push(endEid);
+              }
+              const eid = (txt(nEl, "eid") || "").trim();
+              if (eid) notesByEid.set(eid, note);
+              // Explicit accidental: v4 <subtype>accidentalSharp</subtype>,
+              // v3 <accType>sharp</accType>.
+              const accEl = kid(nEl, "Accidental");
+              if (accEl) {
+                const sub = (txt(accEl, "subtype") || "").trim();
+                const at = (txt(accEl, "accType") || "").trim();
+                note.accidental =
+                  MSCX_SUBTYPE_TO_ACCID[sub] ||
+                  (at && !at.startsWith("slash") ? at : undefined);
+              }
+              notes.push(note);
             }
-            if (notes.length)
-              events.push({ rest: false, notes, type, dots, quarters, tuplet });
+            if (notes.length) {
+              const ev: NEvent = {
+                rest: false,
+                notes,
+                type,
+                dots,
+                quarters,
+                tuplet,
+                beam,
+                articulations: articulations.length ? articulations : undefined,
+              };
+              events.push(ev);
+              if (bm === "no") noBeam.add(ev);
+            }
           }
+        }
+        // MuseScore 4.8 beam groups carry only <BeamMode>begin</BeamMode>
+        // on the first chord (the group is a separate <Beam> element).
+        // When no explicit mid/end exists in this voice, reconstruct
+        // continue/end between begins; rests, explicit "no" beams and
+        // quarter-or-longer chords break a group.
+        if (
+          events.some((e) => e.beam === "begin") &&
+          !events.some((e) => e.beam === "continue" || e.beam === "end")
+        ) {
+          let groupStart: NEvent | undefined;
+          let prev: NEvent | undefined;
+          const flush = () => {
+            if (groupStart && prev && prev !== groupStart) prev.beam = "end";
+            else if (groupStart) groupStart.beam = undefined; // lone flagged chord
+            groupStart = undefined;
+            prev = undefined;
+          };
+          for (const e of events) {
+            if (e.rest || noBeam.has(e) || e.quarters >= 1) {
+              flush();
+              continue;
+            }
+            if (e.beam === "begin") {
+              flush();
+              groupStart = e;
+              prev = e;
+            } else if (groupStart) {
+              e.beam = "continue";
+              prev = e;
+            }
+          }
+          flush();
         }
         meas.voices.push(events);
       }
@@ -456,6 +656,12 @@ function parseMscx(text: string): NStaff[] {
 
     return { name, group, measures };
   });
+
+  // Resolve 4.8-style tie targets collected during parsing.
+  for (const eid of tieStopEids) {
+    const target = notesByEid.get(eid);
+    if (target) target.tieStop = true;
+  }
 
   if (!out.length) throw Error("No staves found in the MuseScore file.");
   return out;
@@ -499,12 +705,22 @@ function emitMusicXml(staves: NStaff[]): string {
       ? `<time-modification><actual-notes>${e.tuplet.actual}</actual-notes><normal-notes>${e.tuplet.normal}</normal-notes></time-modification>`
       : "";
     const staffXml = staffNo ? `<staff>${staffNo}</staff>` : "";
+    const beamXml = !e.rest && e.beam ? `<beam number="1">${e.beam}</beam>` : "";
+    const articNames = musicxmlArtics(e.articulations);
+    const articXml = articNames.length
+      ? `<articulations>${articNames.map((a) => `<${a}/>`).join("")}</articulations>`
+      : "";
     if (e.rest)
       return `<note><rest${e.measureRest ? ' measure="yes"' : ""}/><duration>${dur}</duration><voice>${voice}</voice><type>${e.measureRest ? "whole" : e.type}</type>${dotsXml}${tmXml}${staffXml}</note>`;
     return e.notes
       .map((n, ni) => {
         const { step, alter, octave } = pitchFromTpc(n.pitch, n.tpc);
-        return `<note>${ni > 0 ? "<chord/>" : ""}<pitch><step>${step}</step>${alter ? `<alter>${alter}</alter>` : ""}<octave>${octave}</octave></pitch><duration>${dur}</duration><voice>${voice}</voice><type>${e.type}</type>${dotsXml}${tmXml}${staffXml}</note>`;
+        const tieXml = `${n.tieStop ? '<tie type="stop"/>' : ""}${n.tieStart ? '<tie type="start"/>' : ""}`;
+        const accXml = n.accidental ? `<accidental>${n.accidental}</accidental>` : "";
+        const tiedXml = `${n.tieStop ? '<tied type="stop"/>' : ""}${n.tieStart ? '<tied type="start"/>' : ""}`;
+        const notationsXml =
+          tiedXml || articXml ? `<notations>${tiedXml}${articXml}</notations>` : "";
+        return `<note>${ni > 0 ? "<chord/>" : ""}<pitch><step>${step}</step>${alter ? `<alter>${alter}</alter>` : ""}<octave>${octave}</octave></pitch><duration>${dur}</duration>${tieXml}<voice>${voice}</voice><type>${e.type}</type>${dotsXml}${accXml}${tmXml}${staffXml}${beamXml}${notationsXml}</note>`;
       })
       .join("");
   };
@@ -591,7 +807,7 @@ function emitMscx(staves: NStaff[]): string {
     })
     .join("");
 
-  const eventXml = (e: NEvent, m: NMeasure) => {
+  const eventXml = (e: NEvent, m: NMeasure, prevQuarters: number) => {
     if (e.rest) {
       if (e.measureRest) {
         const ts = m.timeSig ? `${m.timeSig[0]}/${m.timeSig[1]}` : "4/4";
@@ -599,10 +815,36 @@ function emitMscx(staves: NStaff[]): string {
       }
       return `<Rest><durationType>${TYPE_TO_MSCX[e.type] || "4"}</durationType>${e.dots ? `<dots>${e.dots}</dots>` : ""}</Rest>`;
     }
+    const beamXml = e.beam
+      ? `<BeamMode>${e.beam === "begin" ? "begin" : e.beam === "continue" ? "mid" : "end"}</BeamMode>`
+      : "";
+    const prevFrac = fracStr(prevQuarters > 0 ? prevQuarters : e.quarters);
+    const thisFrac = fracStr(e.quarters);
     const notes = e.notes
-      .map((n) => `<Note><pitch>${n.pitch}</pitch><tpc>${n.tpc}</tpc></Note>`)
+      .map((n) => {
+        // MuseScore 4 ties: <Spanner type="Tie"> with <next> (outgoing) /
+        // <prev> (incoming); fractions are whole-note distances.
+        let spanners = "";
+        if (n.tieStop)
+          spanners += `<Spanner type="Tie"><prev><location><fractions>-${prevFrac}</fractions></location></prev></Spanner>`;
+        if (n.tieStart)
+          spanners += `<Spanner type="Tie"><Tie></Tie><next><location><fractions>${thisFrac}</fractions></location></next></Spanner>`;
+        const acc =
+          n.accidental && ACCID_TO_MSCX_SUBTYPE[n.accidental]
+            ? `<Accidental><subtype>${ACCID_TO_MSCX_SUBTYPE[n.accidental]}</subtype></Accidental>`
+            : "";
+        return `<Note>${spanners}<pitch>${n.pitch}</pitch><tpc>${n.tpc}</tpc>${acc}</Note>`;
+      })
       .join("");
-    return `<Chord><durationType>${TYPE_TO_MSCX[e.type] || "4"}</durationType>${e.dots ? `<dots>${e.dots}</dots>` : ""}${notes}</Chord>`;
+    const artics = (e.articulations ?? [])
+      .map((a) => ARTIC_TO_MSCX[a])
+      .filter((a): a is string => !!a)
+      .map(
+        (name) =>
+          `<Articulation name="${name}"><velocity>100</velocity><gateTime>${ARTIC_GATE[name] ?? 95}</gateTime></Articulation>`,
+      )
+      .join("");
+    return `<Chord>${beamXml}<durationType>${TYPE_TO_MSCX[e.type] || "4"}</durationType>${e.dots ? `<dots>${e.dots}</dots>` : ""}${notes}${artics}</Chord>`;
   };
 
   const staffXml = staves
@@ -625,6 +867,7 @@ function emitMscx(staves: NStaff[]): string {
               }
               let body = "";
               let prevTuplet: Tuplet | undefined;
+              let prevQuarters = 0;
               for (const e of voiceEvents) {
                 const sameTuplet =
                   e.tuplet &&
@@ -636,7 +879,8 @@ function emitMscx(staves: NStaff[]): string {
                   body += `<Tuplet><number>${tupletNo}</number><normalNotes>${e.tuplet.normal}</normalNotes><actualNotes>${e.tuplet.actual}</actualNotes><baseLen>${esc(e.type)}</baseLen></Tuplet>`;
                 }
                 prevTuplet = e.tuplet;
-                body += eventXml(e, m);
+                body += eventXml(e, m, prevQuarters);
+                prevQuarters = e.quarters;
               }
               if (!prefix && !body)
                 body = `<Rest><durationType>measure</durationType><duration>${m.timeSig ? `${m.timeSig[0]}/${m.timeSig[1]}` : "4/4"}</duration></Rest>`;

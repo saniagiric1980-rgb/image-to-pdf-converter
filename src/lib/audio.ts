@@ -114,7 +114,27 @@ async function renderProcessed(
   src.connect(gain);
   gain.connect(off.destination);
   src.start(0, start, end - start);
-  return off.startRendering();
+  const rendered = await off.startRendering();
+  // Anti-clipping guard: boosting volume (up to 3x) would otherwise slam
+  // samples into ±1 with harsh distortion. If the peak exceeds full
+  // scale, turn the whole buffer down just enough — quiet material is
+  // left untouched, loud peaks keep their relative dynamics.
+  let peak = 0;
+  for (let ch = 0; ch < rendered.numberOfChannels; ch++) {
+    const d = rendered.getChannelData(ch);
+    for (let i = 0; i < d.length; i++) {
+      const a = Math.abs(d[i]);
+      if (a > peak) peak = a;
+    }
+  }
+  if (peak > 0.999) {
+    const g = 0.999 / peak;
+    for (let ch = 0; ch < rendered.numberOfChannels; ch++) {
+      const d = rendered.getChannelData(ch);
+      for (let i = 0; i < d.length; i++) d[i] *= g;
+    }
+  }
+  return rendered;
 }
 
 function floatToInt16(input: Float32Array, out: Int16Array, offset: number) {
