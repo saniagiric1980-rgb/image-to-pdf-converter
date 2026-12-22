@@ -33,7 +33,7 @@ export const OMR_EXTS = ["pdf", "png", "jpg", "webp", "gif", "bmp", "avif", "svg
 export const NOTATION_OUTPUTS = ["mscz", "mscx", "mxl", "musicxml"];
 
 const TYPE_QUARTERS: Record<string, number> = {
-  whole: 4, half: 2, quarter: 1, eighth: 0.5,
+  whole: 4, half: 2, quarter: 1, eighth: 0.5, "16th": 0.25,
 };
 
 interface ONote {
@@ -323,7 +323,7 @@ function analyzePage(img: ImageData): OStaff[][] {
           widths.push(wdt);
         }
         widths.sort((m, n) => m - n);
-        if (widths[2] <= 0.6 * sMed + 1.5)
+        if (widths[2] <= 0.6 * sMed + 1.5 || widths[0] <= 0.5 * sMed + 1)
           for (let yy = y; yy <= last; yy++) stemMask[yy * W + x] = 1;
       }
       y = last + 1;
@@ -560,17 +560,19 @@ function analyzePage(img: ImageData): OStaff[][] {
         const fill = c.count / (w * h);
         return fill > 0.22 && fill < 0.95;
       });
-      // Merged chord heads: two heads a third apart often touch into
-      // one tall component. Split it at the row-projection valley when
-      // both lobes are head-width (a flag or beam remnant is not).
+      // Merged heads: two heads a third apart often touch into one
+      // tall component; a head can also stay glued to flags above or
+      // below. Split at the row-projection valley and keep the parts
+      // that look like heads (a flag remnant is taller, a stem
+      // remnant is thin), instead of discarding the note entirely.
       {
         const headCompSet = new Set(heads);
         for (const c of mine) {
           if (headCompSet.has(c) || inClef(c)) continue;
           const w = wOf(c);
           const h = hOf(c);
-          if (h <= 1.5 * s || h > 3.0 * s || w < 0.7 * s || w > 2.3 * s) continue;
-          if (c.count / (w * h) <= 0.3) continue;
+          if (h <= 1.5 * s || h > 4.2 * s || w < 0.7 * s || w > 2.3 * s) continue;
+          if (c.count / (w * h) <= 0.25) continue;
           const id = headsAll.indexOf(c);
           if (id < 0) continue;
           const rows = new Int32Array(h);
@@ -583,8 +585,8 @@ function analyzePage(img: ImageData): OStaff[][] {
           }
           let valley = -1;
           let valleyVal = Infinity;
-          const lo = Math.floor(h * 0.3);
-          const hi = Math.ceil(h * 0.7);
+          const lo = Math.floor(h * 0.22);
+          const hi = Math.ceil(h * 0.78);
           for (let k = lo; k <= hi && k < h; k++)
             if (rows[k] < valleyVal) {
               valleyVal = rows[k];
@@ -596,8 +598,23 @@ function analyzePage(img: ImageData): OStaff[][] {
           const maxOf = (arr: Int32Array) => arr.reduce((m, v) => Math.max(m, v), 0);
           const maxUp = maxOf(upper);
           const maxLo = maxOf(lower);
-          if (maxUp < 0.55 * s || maxLo < 0.55 * s) continue;
-          if (valleyVal > 0.35 * Math.min(maxUp, maxLo)) continue;
+          const headLike = (partRows: Int32Array) => {
+            const ph = partRows.length;
+            const mx = maxOf(partRows);
+            // A head is an ellipse: width comparable to its height.
+            // (A flat sign's bulb part is tall and narrow.)
+            return (
+              ph >= 0.5 * s && ph <= 1.7 * s &&
+              mx >= 0.55 * s && mx <= 2.3 * s &&
+              w >= 0.8 * ph
+            );
+          };
+          const upLike = headLike(upper);
+          const loLike = headLike(lower);
+          if (!upLike && !loLike) continue;
+          const valleyOk = valleyVal <= 0.55 * Math.min(maxUp, maxLo);
+          const thinSide = Math.min(maxUp, maxLo) <= 0.35 * s;
+          if (!valleyOk && !thinSide) continue;
           const mkPart = (partRows: Int32Array, y0: number): Comp => {
             let cnt = 0;
             let sumY = 0;
@@ -615,7 +632,8 @@ function analyzePage(img: ImageData): OStaff[][] {
               cy: cnt ? sumY / cnt : y0,
             };
           };
-          heads.push(mkPart(upper, c.minY), mkPart(lower, c.minY + valley + 1));
+          if (upLike) heads.push(mkPart(upper, c.minY));
+          if (loLike) heads.push(mkPart(lower, c.minY + valley + 1));
         }
       }
 
@@ -872,6 +890,7 @@ function analyzePage(img: ImageData): OStaff[][] {
         stem?: Comp;
         beamed: boolean;
         flagged: boolean;
+        level: number; // 0 = quarter, 1 = eighth, 2 = sixteenth
         step: string;
         octave: number;
         x: number;
@@ -908,19 +927,30 @@ function analyzePage(img: ImageData): OStaff[][] {
             stem = stm;
           }
         }
-        const beamed = stem
-          ? myBeams.some(
+        const touchingBeams = stem
+          ? myBeams.filter(
               (b) =>
                 stem!.maxX >= b.minX - 0.35 * s &&
                 stem!.minX <= b.maxX + 0.35 * s &&
-                ((stem!.minY >= b.minY - 0.35 * s && stem!.minY <= b.maxY + 0.35 * s) ||
-                  (stem!.maxY >= b.minY - 0.35 * s && stem!.maxY <= b.maxY + 0.35 * s)),
+                stem!.minY <= b.maxY + 0.35 * s &&
+                stem!.maxY >= b.minY - 0.35 * s,
             )
-          : false;
+          : [];
+        const beamed = touchingBeams.length > 0;
+        // Beams reach the ink layer as segments between stems; count
+        // distinct vertical bands (one per beam row), not segments.
+        let beamBands = 0;
+        {
+          const bands: Comp[] = [];
+          for (const b of touchingBeams)
+            if (!bands.some((x) => b.minY <= x.maxY + 2 && b.maxY >= x.minY - 2)) bands.push(b);
+          beamBands = bands.length;
+        }
         // Flagged eighth: a flag component (still in the ink layer,
         // since only stem columns were removed) hugging the right of
         // the stem's far end.
         let flagged = false;
+        let flagCount = 0;
         if (stem && !beamed) {
           const upExt = c.minY - stem.minY;
           const downExt = stem.maxY - c.maxY;
@@ -939,25 +969,30 @@ function analyzePage(img: ImageData): OStaff[][] {
             // Not a (part of a) notehead — e.g. a merged chord comp
             // that was later split into pseudo-heads.
             if (
-              heads.some(
-                (hd) =>
-                  fc.minX <= hd.maxX + 0.2 * s && fc.maxX >= hd.minX - 0.2 * s &&
-                  fc.minY <= hd.maxY + 0.2 * s && fc.maxY >= hd.minY - 0.2 * s,
-              )
+              heads.some((hd) => {
+                const ox = Math.min(fc.maxX, hd.maxX) - Math.max(fc.minX, hd.minX) + 1;
+                const oy = Math.min(fc.maxY, hd.maxY) - Math.max(fc.minY, hd.minY) + 1;
+                return ox > 0.35 * s && oy > 0.25 * s;
+              })
             )
               continue;
             const fw = wOf(fc);
             const fh = hOf(fc);
-            if (fh < 0.9 * s || fh > 2.6 * s || fw < 0.25 * s || fw > 1.3 * s) continue;
+            if (fh < 0.9 * s || fh > 3.1 * s || fw < 0.25 * s || fw > 1.3 * s) continue;
             if (fc.count / (fw * fh) <= 0.15) continue;
             if (fc.minX > stem.maxX + 0.2 * s || fc.maxX < stem.cx) continue;
             if (up) {
               if (fc.minY > endY + 0.35 * s || fc.maxY < endY + 0.5 * s) continue;
+              if (fc.minY > endY + 1.6 * s) continue;
             } else {
               if (fc.maxY < endY - 0.35 * s || fc.minY > endY - 0.5 * s) continue;
+              if (fc.maxY < endY - 1.6 * s) continue;
             }
             flagged = true;
-            break;
+            // Two flags of a 16th often touch into one tall component;
+            // a single flag is at most ~2 staff spaces tall.
+            flagCount += fh > 2.15 * s ? 2 : 1;
+            if (flagCount >= 2) break;
           }
         }
         const stepOffset = Math.round((st.bottom - c.cy) / (s / 2));
@@ -985,6 +1020,7 @@ function analyzePage(img: ImageData): OStaff[][] {
           stem,
           beamed,
           flagged,
+          level: Math.min(2, Math.max(beamBands, flagCount)),
           step: STEPS[((diatonic % 7) + 7) % 7],
           octave: Math.floor(diatonic / 7),
           x: c.cx,
@@ -996,12 +1032,12 @@ function analyzePage(img: ImageData): OStaff[][] {
       function eventFromHeads(list: HeadInfo[]): OEvent & { x: number } {
         const first = list[0];
         const hasStem = !!first.stem;
-        const beamed = list.some((h) => h.beamed);
-        const flaggedEv = list.some((h) => h.flagged);
+        const level = Math.max(0, ...list.map((h) => h.level));
         let type: string;
         if (!first.filled && !hasStem) type = "whole";
         else if (!first.filled) type = "half";
-        else if (beamed || flaggedEv) type = "eighth";
+        else if (level >= 2) type = "16th";
+        else if (level === 1) type = "eighth";
         else type = "quarter";
         return {
           rest: false,
