@@ -54,6 +54,7 @@ interface OEvent {
 interface OStaff {
   clef: "G" | "F";
   keyFifths?: number;
+  timeSig?: { beats: number; beatType: number };
   measures: OEvent[][];
 }
 
@@ -93,8 +94,8 @@ interface StaffGeom {
 const NO_STAFF_ERROR =
   "No staff lines found. Upload a clear image or PDF of sheet music (black notation on white paper) — for PDF, try 300 DPI resolution.";
 
-function wholeRest(): OEvent {
-  return { rest: true, notes: [], type: "whole", dots: 0, quarters: 4, measureRest: true };
+function wholeRest(quarters = 4): OEvent {
+  return { rest: true, notes: [], type: "whole", dots: 0, quarters, measureRest: true };
 }
 
 /** Otsu threshold over a grayscale buffer. */
@@ -438,6 +439,79 @@ function analyzePage(img: ImageData): OStaff[][] {
     return null;
   };
 
+  // Classify a time-signature digit (2/3/4/6/8/9) from holes and ink
+  // distribution. Conservative: null when unsure (caller falls back
+  // to 4/4). "4" may be open (no hole, empty bottom-left) or closed
+  // (small centered triangular hole) depending on the font.
+  const classifyDigit = (c: Comp): number | null => {
+    const x0 = c.minX - 1, x1 = c.maxX + 1, y0 = c.minY - 1, y1 = c.maxY + 1;
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+    const isInk = (x: number, y: number) =>
+      x >= 0 && y >= 0 && x < W && y < H && glyphInk[y * W + x] === 1;
+    const seen = new Uint8Array(bw * bh);
+    const stack: number[] = [];
+    for (let x = 0; x < bw; x++) stack.push(x, (bh - 1) * bw + x);
+    for (let y = 0; y < bh; y++) stack.push(y * bw, y * bw + bw - 1);
+    while (stack.length) {
+      const i = stack.pop()!;
+      if (seen[i]) continue;
+      if (isInk(x0 + (i % bw), y0 + Math.floor(i / bw))) continue;
+      seen[i] = 1;
+      const ix = i % bw, iy = Math.floor(i / bw);
+      if (ix > 0) stack.push(i - 1);
+      if (ix < bw - 1) stack.push(i + 1);
+      if (iy > 0) stack.push(i - bw);
+      if (iy < bh - 1) stack.push(i + bw);
+    }
+    let holes = 0, holeArea = 0, holeSumY = 0;
+    const holeSeen = new Uint8Array(bw * bh);
+    for (let i = 0; i < bw * bh; i++) {
+      if (seen[i] || holeSeen[i]) continue;
+      if (isInk(x0 + (i % bw), y0 + Math.floor(i / bw))) { holeSeen[i] = 1; continue; }
+      let area = 0, sumY = 0;
+      const st2 = [i];
+      holeSeen[i] = 1;
+      while (st2.length) {
+        const j = st2.pop()!;
+        area++;
+        sumY += y0 + Math.floor(j / bw);
+        const jx = j % bw, jy = Math.floor(j / bw);
+        const nb = [jx > 0 ? j - 1 : -1, jx < bw - 1 ? j + 1 : -1, jy > 0 ? j - bw : -1, jy < bh - 1 ? j + bw : -1];
+        for (const n of nb) {
+          if (n < 0 || seen[n] || holeSeen[n]) continue;
+          holeSeen[n] = 1;
+          if (!isInk(x0 + (n % bw), y0 + Math.floor(n / bw))) st2.push(n);
+        }
+      }
+      if (area >= 3) { holes++; holeArea += area; holeSumY += sumY; }
+    }
+    const midX = (c.minX + c.maxX) / 2, midY = (c.minY + c.maxY) / 2;
+    const hh = Math.max(1, c.maxY - c.minY);
+    let TL = 0, BL = 0, BR = 0, midL = 0, midR = 0, tot = 0;
+    for (let y = c.minY; y <= c.maxY; y++)
+      for (let x = c.minX; x <= c.maxX; x++) {
+        if (!isInk(x, y)) continue;
+        tot++;
+        if (y >= midY) { if (x < midX) BL++; else BR++; }
+        else if (x < midX) TL++;
+        const fr = (y - c.minY) / hh;
+        if (fr >= 0.38 && fr <= 0.62) { if (x < midX) midL++; else midR++; }
+      }
+    if (!tot) return null;
+    const boxArea = wOf(c) * hOf(c);
+    if (holes >= 2) return 8;
+    if (holes === 1) {
+      const off = (holeSumY / Math.max(1, holeArea) - midY) / hh;
+      if (holeArea / boxArea < 0.045) return 4;
+      if (off < -0.08) return 9;
+      if (off > 0.08) return 6;
+      return 4;
+    }
+    if (BL / tot < 0.12 && BR / tot > 0.24) return 4;
+    const midLfrac = midL + midR ? midL / (midL + midR) : 0.5;
+    return midLfrac < 0.25 ? 2 : 3;
+  };
+
   // Group staves into systems: next staff joins if close below previous.
   const systemsIdx: number[][] = [];
   staves.forEach((st, si) => {
@@ -448,6 +522,7 @@ function analyzePage(img: ImageData): OStaff[][] {
   });
 
   const STEPS = ["C", "D", "E", "F", "G", "A", "B"];
+  let scoreTimeSig: { beats: number; beatType: number } | null = null;
   const systemsOut: OStaff[][] = systemsIdx.map((sys) =>
     sys.map((siGlobal, staffPos) => {
       const st = staves[siGlobal];
@@ -603,6 +678,63 @@ function analyzePage(img: ImageData): OStaff[][] {
       }
 
 
+      // Time signature: stacked digit glyphs in the zone after the
+      // clef/key and before the first notehead. Only a validated
+      // numerator/denominator pair is accepted; otherwise 4/4 stands.
+      let timeSig: { beats: number; beatType: number } | null = null;
+      const digitBoxes: Comp[] = [];
+      {
+        const zoneStart = Math.max(
+          0,
+          ...clefBoxes.map((c) => c.maxX),
+          ...matchedKeyGlyphs.map((c) => c.maxX),
+        );
+        const digitCands = staffGlyphsAll.filter((c) => {
+          const w = wOf(c);
+          const h = hOf(c);
+          if (h < 1.0 * s || h > 2.8 * s || w < 0.55 * s || w > 1.8 * s) return false;
+          if (c.count / (w * h) <= 0.28) return false;
+          if (c.minX <= zoneStart + 0.2 * s) return false;
+          if (c.maxX >= firstHeadX + 2.5 * s) return false;
+          if (c.cy < st.top - 0.3 * s || c.cy > st.bottom + 0.3 * s) return false;
+          return true;
+        });
+        if (digitCands.length === 2) {
+          const up = digitCands[0].cy <= digitCands[1].cy ? digitCands[0] : digitCands[1];
+          const lo = up === digitCands[0] ? digitCands[1] : digitCands[0];
+          if (
+            Math.abs(up.cx - lo.cx) <= 0.55 * s &&
+            up.cy <= st.top + 2 * s &&
+            lo.cy >= st.top + 2 * s
+          ) {
+            const num = classifyDigit(up);
+            const den = classifyDigit(lo);
+            if (num && den && [2, 3, 4, 6, 9].includes(num) && [2, 4, 8].includes(den)) {
+              timeSig = { beats: num, beatType: den };
+              digitBoxes.push(up, lo);
+            }
+          }
+        }
+      }
+      if (!scoreTimeSig && timeSig) scoreTimeSig = timeSig;
+      const effTs = timeSig ?? scoreTimeSig;
+      const quartersPerMeasure = effTs ? (effTs.beats * 4) / effTs.beatType : 4;
+      // Digit fragments can be misread as noteheads (staff-line
+      // removal may sever a digit stroke); drop heads on the digits.
+      if (digitBoxes.length) {
+        for (let i = heads.length - 1; i >= 0; i--) {
+          const hd = heads[i];
+          if (
+            digitBoxes.some(
+              (db) =>
+                hd.minX <= db.maxX && hd.maxX >= db.minX &&
+                hd.minY <= db.maxY && hd.maxY >= db.minY,
+            )
+          )
+            heads.splice(i, 1);
+        }
+      }
+
       // Rests: whole/half are solid rectangles hanging from an upper
       // line (whole) or sitting on a lower line (half); eighth is a
       // bulb + diagonal stroke; quarter is a tall zigzag. Candidates
@@ -665,6 +797,14 @@ function analyzePage(img: ImageData): OStaff[][] {
         };
         for (const c of mine) {
           if (headCfg.has(c) || dotCfg.has(c) || inClef(c)) continue;
+          if (
+            digitBoxes.some(
+              (db) =>
+                c.minX <= db.maxX + 0.15 * s && c.maxX >= db.minX - 0.15 * s &&
+                c.minY <= db.maxY + 0.15 * s && c.maxY >= db.minY - 0.15 * s,
+            )
+          )
+            continue;
           if (c.minX <= keyZoneEnd + 0.3 * s) continue;
           const w = wOf(c);
           const h = hOf(c);
@@ -717,7 +857,7 @@ function analyzePage(img: ImageData): OStaff[][] {
 
       const glyphs = glyphsPrelim.filter(
         (c) =>
-          !restBoxes.some(
+          ![...restBoxes, ...digitBoxes].some(
             (rb) =>
               c.minX <= rb.maxX + 0.15 * s && c.maxX >= rb.minX - 0.15 * s &&
               c.minY <= rb.maxY + 0.15 * s && c.maxY >= rb.minY - 0.15 * s,
@@ -933,7 +1073,7 @@ function analyzePage(img: ImageData): OStaff[][] {
         measures = [[]];
         let sum = 0;
         for (const ev of events) {
-          if (sum > 0 && sum + ev.quarters > 4 + 1e-6) {
+          if (sum > 0 && sum + ev.quarters > quartersPerMeasure + 1e-6) {
             measures.push([]);
             sum = 0;
           }
@@ -961,10 +1101,11 @@ function analyzePage(img: ImageData): OStaff[][] {
           }
         }
       }
-      measures = measures.map((m) => (m.length ? m : [wholeRest()]));
+      measures = measures.map((m) => (m.length ? m : [wholeRest(quartersPerMeasure)]));
       return {
         clef: (staffPos === 1 ? "F" : "G") as "G" | "F",
         keyFifths: keyFifths || undefined,
+        timeSig: effTs || undefined,
         measures,
       };
     }),
@@ -976,21 +1117,31 @@ function analyzePage(img: ImageData): OStaff[][] {
 
 function buildMusicXml(systems: OStaff[][]): string {
   const maxPos = Math.max(1, ...systems.map((s) => s.length));
-  const parts: { clef: "G" | "F"; keyFifths?: number; measures: OEvent[][] }[] = [];
+  const parts: {
+    clef: "G" | "F";
+    keyFifths?: number;
+    timeSig?: { beats: number; beatType: number };
+    measures: OEvent[][];
+  }[] = [];
   for (let pos = 0; pos < maxPos; pos++) {
+    const kf = systems.map((sys) => sys[pos]?.keyFifths).find((v) => v !== undefined);
+    const ts =
+      systems.map((sys) => sys[pos]?.timeSig).find((v) => v !== undefined) ??
+      systems.flat().find((st) => st.timeSig)?.timeSig;
+    const qpm = ts ? (ts.beats * 4) / ts.beatType : 4;
     const measures: OEvent[][] = [];
     for (const sys of systems) {
       const refCount = Math.max(1, ...sys.map((st) => st.measures.length));
       const own = sys[pos]?.measures || [];
       for (let i = 0; i < refCount; i++)
-        measures.push(own[i]?.length ? own[i] : [wholeRest()]);
+        measures.push(own[i]?.length ? own[i] : [wholeRest(qpm)]);
     }
-    const kf = systems.map((sys) => sys[pos]?.keyFifths).find((v) => v !== undefined);
-    parts.push({ clef: systems[0]?.[pos]?.clef || "G", keyFifths: kf, measures });
+    parts.push({ clef: systems[0]?.[pos]?.clef || "G", keyFifths: kf, timeSig: ts, measures });
   }
   const maxMeasures = Math.max(1, ...parts.map((p) => p.measures.length));
   for (const p of parts)
-    while (p.measures.length < maxMeasures) p.measures.push([wholeRest()]);
+    while (p.measures.length < maxMeasures)
+      p.measures.push([wholeRest(p.timeSig ? (p.timeSig.beats * 4) / p.timeSig.beatType : 4)]);
 
   // A key signature is printed on every staff of a system, so if one
   // staff's detection failed but a sibling found a key, borrow it and
@@ -1032,7 +1183,7 @@ function buildMusicXml(systems: OStaff[][]): string {
         .map((events, mi) => {
           let inner = "";
           if (mi === 0) {
-            inner += `<attributes><divisions>${DIV}</divisions>${p.keyFifths ? `<key><fifths>${p.keyFifths}</fifths></key>` : ""}<time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>${p.clef}</sign><line>${p.clef === "F" ? 4 : 2}</line></clef></attributes>`;
+            inner += `<attributes><divisions>${DIV}</divisions>${p.keyFifths ? `<key><fifths>${p.keyFifths}</fifths></key>` : ""}<time><beats>${p.timeSig?.beats ?? 4}</beats><beat-type>${p.timeSig?.beatType ?? 4}</beat-type></time><clef><sign>${p.clef}</sign><line>${p.clef === "F" ? 4 : 2}</line></clef></attributes>`;
           }
           for (const ev of events) {
             const dur = Math.max(1, Math.round(ev.quarters * DIV));
