@@ -3,6 +3,7 @@ import {
   canvasHasAlpha,
   encode,
   imageSize,
+  jpegOrientation,
   renderToCanvas,
 } from "./images";
 import { ext, stem, type Settings, type Progress } from "../catalog";
@@ -123,10 +124,12 @@ export async function photoPdf(
         dims &&
         Math.max(dims.width, dims.height) > settings.maxSide;
       if (!tooBig) {
-        embedded = await embedOriginal(
-          doc,
-          new Uint8Array(await f.arrayBuffer()),
-        );
+        const bytes = new Uint8Array(await f.arrayBuffer());
+        // A JPEG with EXIF orientation ≠ 1 must go through the canvas:
+        // PDF viewers ignore EXIF orientation in embedded JPEGs, so the
+        // raw embed would show phone photos sideways.
+        if (ext(f) !== "jpg" || jpegOrientation(bytes) === 1)
+          embedded = await embedOriginal(doc, bytes);
       }
     }
 

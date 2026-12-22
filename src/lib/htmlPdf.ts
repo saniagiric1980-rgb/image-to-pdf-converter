@@ -82,7 +82,7 @@ export async function htmlToPdf(
         logging: false,
         useCORS: false,
       });
-      const jpeg = canvas.toDataURL("image/jpeg", 0.92);
+      const jpeg = canvas.toDataURL("image/jpeg", 0.95);
       pdf.addImage(jpeg, "JPEG", 15, 15, 180, ((end - y) * 180) / 700);
       canvas.width = 0;
       y = end;

@@ -22,6 +22,86 @@ interface Decoded {
 export const FRIENDLY_DECODE_ERROR =
   "The browser couldn't open this image. The file may be damaged or in an unsupported format — try converting it from the app that created it.";
 
+/**
+ * EXIF orientation (1–8) from JPEG APP1 segment, or 1 when absent.
+ * Needed by paths that embed original JPEG bytes (PDF): viewers ignore
+ * EXIF orientation inside an embedded JPEG, so a rotated phone photo
+ * would land sideways unless we route it through the canvas instead.
+ */
+export function jpegOrientation(bytes: Uint8Array): number {
+  if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8) return 1;
+  let off = 2;
+  while (off + 4 <= bytes.length) {
+    if (bytes[off] !== 0xff) break;
+    const marker = bytes[off + 1];
+    if (marker === 0xd9 || marker === 0xda) break; // EOI / SOS
+    const len = (bytes[off + 2] << 8) | bytes[off + 3];
+    if (len < 2) break;
+    if (marker === 0xe1) {
+      const tiff = off + 4 + 4; // marker len field + "Exif\0\0"
+      if (tiff + 8 > bytes.length) return 1;
+      const le = bytes[tiff] === 0x49 && bytes[tiff + 1] === 0x49; // "II"
+      const rd16 = (p: number) =>
+        le ? bytes[p] | (bytes[p + 1] << 8) : (bytes[p] << 8) | bytes[p + 1];
+      const rd32 = (p: number) =>
+        le
+          ? bytes[p] | (bytes[p + 1] << 8) | (bytes[p + 2] << 16) | (bytes[p + 3] << 24)
+          : (bytes[p] << 24) | (bytes[p + 1] << 16) | (bytes[p + 2] << 8) | bytes[p + 3];
+      const ifd0 = tiff + rd32(tiff + 4);
+      if (ifd0 + 2 > bytes.length) return 1;
+      const count = rd16(ifd0);
+      for (let i = 0; i < count; i++) {
+        const e = ifd0 + 2 + i * 12;
+        if (e + 12 > bytes.length) break;
+        if (rd16(e) === 0x0112) {
+          const v = rd16(e + 8);
+          return v >= 1 && v <= 8 ? v : 1;
+        }
+      }
+      return 1;
+    }
+    off += 2 + len;
+  }
+  return 1;
+}
+
+/** Rasterization target for SVGs: intrinsic size, boosted so tiny icons don't turn to mush. */
+async function svgTargetSize(
+  file: File,
+): Promise<{ width: number; height: number } | null> {
+  try {
+    const text = await file.text();
+    const tag = text.match(/<svg[^>]*>/i)?.[0] ?? "";
+    const num = (attr: string) => {
+      const m = tag.match(new RegExp(`${attr}\\s*=\\s*"([0-9.]+)`));
+      return m ? parseFloat(m[1]) : 0;
+    };
+    let w = num("width");
+    let h = num("height");
+    if (!w || !h) {
+      const vb = tag
+        .match(/viewBox\s*=\s*"([^"]+)"/i)?.[1]
+        .trim()
+        .split(/[\s,]+/)
+        .map(Number);
+      if (vb && vb.length === 4 && vb[2] > 0 && vb[3] > 0) {
+        w = vb[2];
+        h = vb[3];
+      }
+    }
+    if (!w || !h) return null;
+    const longest = Math.max(w, h);
+    const target = Math.min(4096, Math.max(1024, longest));
+    const k = target / longest;
+    return {
+      width: Math.max(1, Math.round(w * k)),
+      height: Math.max(1, Math.round(h * k)),
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** iPhone HEIC/HEIF photos: most browsers can't decode them natively. */
 export function isHeicFile(file: File): boolean {
   return (
@@ -55,6 +135,28 @@ async function decodeImage(file: File): Promise<Decoded> {
       throw Error(
         "Couldn't decode this HEIC photo. The file may be damaged or use an unsupported HEIC profile (10-bit HDR photos from newer iPhones can fail) — try saving a JPG copy in the Photos app.",
       );
+    }
+  }
+  // SVG: browsers rasterize it at intrinsic size (often 24–300 px for
+  // icons) — force a proper raster size so conversions stay sharp.
+  if (src.type === "image/svg+xml" || /\.svg$/i.test(src.name)) {
+    const target = await svgTargetSize(src);
+    if (target && typeof createImageBitmap === "function") {
+      try {
+        const bitmap = await createImageBitmap(src, {
+          resizeWidth: target.width,
+          resizeHeight: target.height,
+          resizeQuality: "high",
+        } as ImageBitmapOptions);
+        return {
+          source: bitmap,
+          width: bitmap.width,
+          height: bitmap.height,
+          close: () => bitmap.close(),
+        };
+      } catch {
+        // Fall through to the generic paths below.
+      }
     }
   }
   if (typeof createImageBitmap === "function") {
@@ -139,6 +241,50 @@ export async function renderToCanvas(
       drawW = Math.max(1, Math.round(drawW * k));
       drawH = Math.max(1, Math.round(drawH * k));
     }
+    // Multi-step downscale: drawing a huge photo straight into a small
+    // canvas aliases badly (moire, crunchy edges). Halving repeatedly
+    // with smoothing until close to the target keeps results clean.
+    // The steps draw the (possibly cropped) source region unrotated;
+    // rotation/flip happen only in the final draw below.
+    let drawSource: CanvasImageSource = decoded.source;
+    let dx = sx;
+    let dy = sy;
+    let dw = sw;
+    let dh = sh;
+    if (drawW < sw * 0.6 || drawH < sh * 0.6) {
+      let curW = sw;
+      let curH = sh;
+      let src: CanvasImageSource = decoded.source;
+      let srcX = sx;
+      let srcY = sy;
+      while (curW > drawW * 1.7 || curH > drawH * 1.7) {
+        const nw = Math.max(drawW, Math.round(curW / 2));
+        const nh = Math.max(drawH, Math.round(curH / 2));
+        if (nw === curW && nh === curH) break;
+        const tmp = document.createElement("canvas");
+        tmp.width = nw;
+        tmp.height = nh;
+        const tctx = tmp.getContext("2d");
+        if (!tctx) break;
+        tctx.imageSmoothingEnabled = true;
+        tctx.imageSmoothingQuality = "high";
+        tctx.drawImage(src, srcX, srcY, curW, curH, 0, 0, nw, nh);
+        src = tmp;
+        srcX = 0;
+        srcY = 0;
+        curW = nw;
+        curH = nh;
+        if (nw <= drawW * 1.7 && nh <= drawH * 1.7) break;
+      }
+      if (src !== decoded.source) {
+        drawSource = src;
+        dx = 0;
+        dy = 0;
+        dw = curW;
+        dh = curH;
+      }
+    }
+
     const rotate = ((opts.rotate ?? 0) % 360 + 360) % 360;
     const swapped = rotate === 90 || rotate === 270;
     const canvas = document.createElement("canvas");
@@ -153,7 +299,7 @@ export async function renderToCanvas(
     ctx.translate(canvas.width / 2, canvas.height / 2);
     if (rotate) ctx.rotate((rotate * Math.PI) / 180);
     if (opts.flip) ctx.scale(-1, 1);
-    ctx.drawImage(decoded.source, sx, sy, sw, sh, -drawW / 2, -drawH / 2, drawW, drawH);
+    ctx.drawImage(drawSource, dx, dy, dw, dh, -drawW / 2, -drawH / 2, drawW, drawH);
     return canvas;
   } finally {
     decoded.close();

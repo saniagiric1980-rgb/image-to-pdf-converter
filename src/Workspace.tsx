@@ -789,7 +789,7 @@ export function Workspace({
 
         {isAudio && (
           <p className="hint">
-            Trimming is by seconds from the start of the file. Speed also changes the pitch.
+            Trimming is by seconds from the start of the file. Speed changes the tempo while keeping the pitch.
             MP3 is encoded at the selected bitrate, WAV is lossless (the file will be
             larger, but with maximum quality).
           </p>
