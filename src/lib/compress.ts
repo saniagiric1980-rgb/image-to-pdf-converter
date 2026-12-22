@@ -3,9 +3,9 @@ import source from "browser-image-compression/dist/browser-image-compression.js?
 import { extForMime, stem, type Settings, type Progress } from "../catalog";
 
 /**
- * Сжатие с несколькими попытками: если заданного качества не хватило,
- * пробуем мягче (75%, затем 60%) и отдаём самый маленький результат.
- * Если уменьшить файл не получилось — возвращаем оригинал.
+ * Compression with several attempts: if the requested quality wasn't enough,
+ * retry softer (75%, then 60%) and return the smallest result.
+ * If the file couldn't be made smaller — return the original.
  */
 export async function compress(
   file: File,
@@ -34,7 +34,7 @@ export async function compress(
         onProgress: (p) => progress(base + (p / 100) * span),
       });
       if (!best || blob.size < best.size) best = blob;
-      if (best.size < file.size * 0.6) break; // уже хорошо уменьшился
+      if (best.size < file.size * 0.6) break; // already shrank nicely
     }
     if (best && best.size < file.size) {
       const realExt = best.type ? extForMime(best.type) : "jpg";

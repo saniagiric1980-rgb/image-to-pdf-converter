@@ -11,7 +11,7 @@ export type AdFormat = "horizontal" | "rectangle" | "auto";
 
 let scriptRequested = false;
 
-/** Грузим официальный скрипт AdSense один раз на весь сайт. */
+/** Load the official AdSense script once for the whole site. */
 function loadAdsenseScript() {
   if (scriptRequested || !ADSENSE_ENABLED) return;
   if (document.querySelector('script[data-adsense-loader="1"]')) {
@@ -28,18 +28,18 @@ function loadAdsenseScript() {
 }
 
 const SIZE_HINT: Record<AdFormat, string> = {
-  horizontal: "970 × 90 · адаптивный",
+  horizontal: "970 × 90 · responsive",
   rectangle: "300 × 250",
-  auto: "Адаптивный блок",
+  auto: "Responsive block",
 };
 
 /**
- * Место под рекламу Google AdSense.
- * - Подписано «Реклама» (требование политики AdSense).
- * - Резервирует высоту заранее — страница не «прыгает» (CLS).
- * - Скрипт грузится только когда блок попал в видимую область.
- * - Пока не заполнен ADSENSE_CLIENT/ID слота в src/adsense.config.ts —
- *   показывает заглушку в том же размере.
+ * A slot for Google AdSense ads.
+ * - Labeled "Advertisement" (required by AdSense policy).
+ * - Reserves height upfront — the page doesn't "jump" (CLS).
+ * - The script loads only when the block scrolls into view.
+ * - While ADSENSE_CLIENT/slot IDs in src/adsense.config.ts are empty,
+ *   shows a same-size placeholder.
  */
 export function AdSense({
   slot,
@@ -84,7 +84,7 @@ export function AdSense({
       try {
         (window.adsbygoogle = window.adsbygoogle || []).push({});
       } catch {
-        // AdSense ещё не загрузился — блок просто останется пустым.
+        // AdSense hasn't loaded yet — the block just stays empty.
       }
     }
   }, [visible, configured]);
@@ -94,9 +94,9 @@ export function AdSense({
       ref={shellRef}
       className={`ad-shell ad-${format} ${className}`.trim()}
       role="complementary"
-      aria-label="Реклама"
+      aria-label="Advertisement"
     >
-      <div className="ad-label">Реклама</div>
+      <div className="ad-label">Advertisement</div>
       {configured ? (
         <ins
           ref={insRef}
@@ -114,7 +114,7 @@ export function AdSense({
           <strong>Google AdSense</strong>
           <small>{SIZE_HINT[format]}</small>
           <small className="ad-placeholder-note">
-            Вставьте Publisher ID и ID слота в src/adsense.config.ts
+            Add your Publisher ID and slot ID in src/adsense.config.ts
           </small>
         </div>
       )}

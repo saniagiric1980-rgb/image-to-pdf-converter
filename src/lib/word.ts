@@ -5,7 +5,7 @@ import { stem, type Progress } from "../catalog";
 
 const style = `body{display:flow-root;margin:0;font:16px/1.5 Arial;color:#171717;overflow-wrap:anywhere}img{max-width:100%;max-height:980px}table{border-collapse:collapse;width:100%}td,th{padding:4px;border:1px solid #bbb}pre{white-space:pre-wrap}`;
 
-/** DOCX → TXT / HTML / PDF (PDF — рендер в высоком качестве, 2.5x). */
+/** DOCX → TXT / HTML / PDF (PDF — high-quality render, 2.5x). */
 export async function word(file: File, to: string, progress: Progress) {
   const input = { arrayBuffer: await file.arrayBuffer() };
   const name = stem(file) + "." + to;

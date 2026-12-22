@@ -607,7 +607,7 @@ dialog p {
   }
 }
 
-/* ===== Forma 1.1: липкая шапка, поиск, реклама, новые блоки ===== */
+/* ===== Forma 1.1: sticky header, search, ads, new blocks ===== */
 
 html {
   scroll-behavior: smooth;
@@ -894,7 +894,7 @@ dialog.infoDialog {
   height: 17px;
 }
 
-/* --- Google AdSense: подпись, резерв высоты (без CLS), заглушка --- */
+/* --- Google AdSense: label, reserved height (no CLS), placeholder --- */
 .ad-shell {
   margin: 26px auto;
   width: 100%;
@@ -1031,7 +1031,7 @@ progress::-moz-progress-bar {
   }
 }
 
-/* ===== Forma 1.2: страницы, навигация, аудио/видео настройки ===== */
+/* ===== Forma 1.2: pages, navigation, audio/video settings ===== */
 
 a.brand,
 a.card {
@@ -1134,7 +1134,7 @@ main {
   }
 }
 
-/* ===== Forma 1.3: скачивание настоящей ссылкой ===== */
+/* ===== Forma 1.3: download via a real link ===== */
 .resultName {
   color: inherit;
   text-decoration: none;

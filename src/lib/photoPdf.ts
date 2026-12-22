@@ -7,7 +7,7 @@ import {
 } from "./images";
 import { ext, stem, type Settings, type Progress } from "../catalog";
 
-const MM = 72 / 25.4; // миллиметр в пунктах PDF
+const MM = 72 / 25.4; // millimeter in PDF points
 
 function isJpeg(bytes: Uint8Array) {
   return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
@@ -20,9 +20,9 @@ function isPng(bytes: Uint8Array) {
 }
 
 /**
- * Быстрый путь: встраиваем оригинальные байты JPG/PNG как есть —
- * без пережатия и без превращения JPG в гигантский PNG внутри PDF.
- * Возвращает null, если встроить оригинал нельзя (например, CMYK-JPEG).
+ * Fast path: embed original JPG/PNG bytes as-is —
+ * no recompression and no turning JPG into a giant PNG inside the PDF.
+ * Returns null if the original can't be embedded (e.g. CMYK JPEG).
  */
 async function embedOriginal(
   doc: PDFDocument,
@@ -43,12 +43,12 @@ function pageDims(
   imgH: number,
 ): [number, number] {
   if (settings.pageSize === "fit") {
-    // Страница точно по пропорциям изображения, 96 DPI → пункты.
+    // Page exactly at the image aspect ratio, 96 DPI → points.
     const scale = 72 / 96;
     let w = Math.max(72, imgW * scale);
     let h = Math.max(72, imgH * scale);
     const longest = Math.max(w, h);
-    const cap = 1440; // не делать гигантские страницы из больших фото
+    const cap = 1440; // don't make giant pages from large photos
     if (longest > cap) {
       const k = cap / longest;
       w *= k;
@@ -95,18 +95,18 @@ function drawFitted(
 }
 
 /**
- * Изображения → PDF на pdf-lib.
- * - Оригинальные JPG/PNG встраиваются байт-в-байт (максимальное качество,
- *   маленький размер) — пока их не нужно уменьшать/поворачивать.
- * - Остальные форматы (WebP, GIF, BMP, AVIF, SVG) растеризуются;
- *   с прозрачностью — в PNG, без — в JPEG с заданным качеством.
+ * Images → PDF with pdf-lib.
+ * - Original JPG/PNG files are embedded byte for byte (maximum quality,
+ *   small size) — while they don't need shrinking/rotation.
+ * - Other formats (WebP, GIF, BMP, AVIF, SVG) are rasterized;
+ *   with alpha — to PNG, without — to JPEG at the chosen quality.
  */
 export async function photoPdf(
   files: File[],
   settings: Settings,
   progress: Progress,
 ) {
-  if (!files.length) throw Error("Нет файлов для создания PDF");
+  if (!files.length) throw Error("No files to create a PDF from");
   const doc = await PDFDocument.create();
   doc.setProducer("Forma Converter");
   doc.setCreator("Forma Converter");

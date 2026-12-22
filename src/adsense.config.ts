@@ -1,23 +1,23 @@
 /**
- * ===== НАСТРОЙКА GOOGLE ADSENSE =====
+ * ===== GOOGLE ADSENSE SETUP =====
  *
- * 1) Получите одобрение в https://www.google.com/adsense
- * 2) Вставьте ваш Publisher ID целиком, например: "ca-pub-1234567890123456"
- * 3) Создайте в AdSense рекламные блоки и вставьте их ID (только цифры) ниже.
- * 4) Замените pub-0000000000000000 в файле public/ads.txt на ваш ID.
+ * 1) Get approved at https://www.google.com/adsense
+ * 2) Paste your full Publisher ID, e.g. "ca-pub-1234567890123456"
+ * 3) Create ad units in AdSense and paste their IDs (digits only) below.
+ * 4) Replace pub-0000000000000000 in public/ads.txt with your ID.
  *
- * Пока Publisher ID пустой, на сайте показываются аккуратные заглушки
- * «Реклама» на местах будущих блоков — так видно, где реклама появится.
- * Скрипт AdSense подгружается лениво и только когда блок виден на экране.
+ * While the Publisher ID is empty, the site shows neat placeholders
+ * "Advertisement" where future ad units will appear.
+ * The AdSense script loads lazily, only when an ad block is on screen.
  */
-export const ADSENSE_CLIENT = ""; // ← например "ca-pub-1234567890123456"
+export const ADSENSE_CLIENT = ""; // ← e.g. "ca-pub-1234567890123456"
 
 export const ADSENSE_SLOTS = {
-  /** Горизонтальный блок под каталогом инструментов (728x90 / адаптив). */
-  HOME_LEADERBOARD: "", // ← ID блока, только цифры
-  /** Прямоугольник 300x250 между «Почему Forma» и FAQ. */
+  /** Horizontal block under the tool catalog (728x90 / responsive). */
+  HOME_LEADERBOARD: "", // ← Ad unit ID, digits only
+  /** 300x250 rectangle between "Why Forma" and the FAQ. */
   HOME_RECTANGLE: "",
-  /** Горизонтальный блок под окном загрузки на страницах инструментов. */
+  /** Horizontal block under the upload area on tool pages. */
   TOOL_BOTTOM: "",
 } as const;
 

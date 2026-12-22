@@ -1,8 +1,12 @@
 import { image } from "./images";
-import { stem } from "../catalog";
+import { stem, type Settings } from "../catalog";
 import { task } from "./task";
 
-export async function icons(file: File, to: string) {
+export async function icons(file: File, to: string, settings?: Settings) {
+  // Apply rotation/flip from settings to favicon and ICO too
+  const transform = settings
+    ? { rotate: settings.rotate, flip: settings.flip }
+    : {};
   if (to === "base64")
     return new Promise<File[]>((resolve, reject) => {
       const reader = new FileReader();
@@ -13,15 +17,15 @@ export async function icons(file: File, to: string) {
           }),
         ]);
       reader.onerror = () =>
-        reject(Error("Не удалось прочитать файл"));
+        reject(Error("Couldn't read the file"));
       reader.readAsDataURL(file);
     });
   if (to === "ico") {
-    // ICO с PNG внутри (как Vista+) — браузеры и Windows это понимают.
+    // ICO with PNG inside (like Vista+) — browsers and Windows understand it.
     const sizes = [256, 48, 32, 16];
     const pngs: { size: number; data: ArrayBuffer }[] = [];
     for (const side of sizes) {
-      const png = await image(file, "png", 100, { cropSquare: side });
+      const png = await image(file, "png", 100, { cropSquare: side, ...transform });
       pngs.push({ size: side, data: await png.arrayBuffer() });
     }
     const headerSize = 6 + pngs.length * 16;
@@ -47,10 +51,12 @@ export async function icons(file: File, to: string) {
     });
     return [new File([buf], stem(file) + ".ico", { type: "image/x-icon" })];
   }
-  // Favicon: квадратная обрезка по центру, а не поля вокруг картинки.
+  // Favicon: center square crop, not padding around the picture.
   const files: File[] = [];
   for (const side of [16, 32, 180, 192, 512]) {
-    files.push(await image(file, "png", 100, { cropSquare: side }));
+    files.push(
+      await image(file, "png", 100, { cropSquare: side, ...transform }),
+    );
   }
   const zipFiles = await task(files, "zip");
   return [
