@@ -44,6 +44,7 @@ interface NEvent {
   tuplet?: Tuplet;
   measureRest?: boolean;
   beam?: "begin" | "continue" | "end";
+  stem?: "up" | "down";
   articulations?: string[]; // canonical names (staccato, tenuto, accent…)
   dynamics?: string[]; // dynamic markings (mf, f, pp, sfz…)
   grace?: boolean;
@@ -404,6 +405,9 @@ function parseMusicXml(text: string): NStaff[] {
               .map((l) => txt(l, "text"))
               .filter((t): t is string => !!t);
             if (lyrics.length) note.lyrics = lyrics;
+            const stemTxt = (txt(el, "stem") || "").trim();
+            const stem: NEvent["stem"] =
+              stemTxt === "up" || stemTxt === "down" ? stemTxt : undefined;
             // Beam (first <beam> of the note) and articulations are event-level.
             const beamTxt = (kid(el, "beam")?.textContent || "").trim();
             const beam: NEvent["beam"] =
@@ -422,6 +426,7 @@ function parseMusicXml(text: string): NStaff[] {
             if (kid(el, "chord") && last && !last.rest) {
               last.notes.push(note);
               if (beam && !last.beam) last.beam = beam;
+              if (stem && !last.stem) last.stem = stem;
               if (articulations && !last.articulations)
                 last.articulations = articulations;
             } else {
@@ -433,6 +438,7 @@ function parseMusicXml(text: string): NStaff[] {
                 quarters,
                 tuplet,
                 beam,
+                stem,
                 articulations,
                 grace: isGrace || undefined,
               };
@@ -619,6 +625,9 @@ function parseMscx(text: string): NStaff[] {
                 : bm === "end"
                   ? "end"
                   : undefined;
+            const stemTxt = (txt(el, "StemDirection") || "").trim();
+            const stem: NEvent["stem"] =
+              stemTxt === "up" || stemTxt === "down" ? stemTxt : undefined;
             const articulations = kids(el, "Articulation")
               .map((a) => MSCX_TO_ARTIC[a.getAttribute("name") || ""])
               .filter((a): a is string => !!a);
@@ -696,6 +705,7 @@ function parseMscx(text: string): NStaff[] {
                 quarters,
                 tuplet,
                 beam,
+                stem,
                 articulations: articulations.length ? articulations : undefined,
                 grace: isGrace || undefined,
               };
@@ -826,6 +836,7 @@ function emitMusicXml(staves: NStaff[]): string {
       : "";
     const staffXml = staffNo ? `<staff>${staffNo}</staff>` : "";
     const beamXml = !e.rest && e.beam ? `<beam number="1">${e.beam}</beam>` : "";
+    const stemXml = !e.rest && e.stem ? `<stem>${e.stem}</stem>` : "";
     const articNames = musicxmlArtics(e.articulations);
     const articXml = articNames.length
       ? `<articulations>${articNames.map((a) => `<${a}/>`).join("")}</articulations>`
@@ -852,7 +863,7 @@ function emitMusicXml(staves: NStaff[]): string {
           const lyricXml = (n.lyrics ?? [])
             .map((t, li) => `<lyric number="${li + 1}"><text>${esc(t)}</text></lyric>`)
             .join("");
-          return `<note>${e.grace ? "<grace/>" : ""}${ni > 0 ? "<chord/>" : ""}<pitch><step>${step}</step>${alter ? `<alter>${alter}</alter>` : ""}<octave>${octave}</octave></pitch><duration>${dur}</duration>${tieXml}<voice>${voice}</voice><type>${e.type}</type>${dotsXml}${accXml}${tmXml}${staffXml}${beamXml}${notationsXml}${lyricXml}</note>`;
+          return `<note>${e.grace ? "<grace/>" : ""}${ni > 0 ? "<chord/>" : ""}<pitch><step>${step}</step>${alter ? `<alter>${alter}</alter>` : ""}<octave>${octave}</octave></pitch><duration>${dur}</duration>${tieXml}<voice>${voice}</voice><type>${e.type}</type>${dotsXml}${accXml}${tmXml}${stemXml}${staffXml}${beamXml}${notationsXml}${lyricXml}</note>`;
         })
         .join("")
     );
@@ -993,7 +1004,8 @@ function emitMscx(staves: NStaff[]): string {
           `<Articulation name="${name}"><velocity>100</velocity><gateTime>${ARTIC_GATE[name] ?? 95}</gateTime></Articulation>`,
       )
       .join("");
-    return `${dynXml}<Chord>${beamXml}${graceXml}<durationType>${TYPE_TO_MSCX[e.type] || "4"}</durationType>${e.dots ? `<dots>${e.dots}</dots>` : ""}${notes}${artics}</Chord>`;
+    const stemXml = e.stem ? `<StemDirection>${e.stem}</StemDirection>` : "";
+    return `${dynXml}<Chord>${beamXml}${graceXml}<durationType>${TYPE_TO_MSCX[e.type] || "4"}</durationType>${e.dots ? `<dots>${e.dots}</dots>` : ""}${stemXml}${notes}${artics}</Chord>`;
   };
 
   const staffXml = staves
