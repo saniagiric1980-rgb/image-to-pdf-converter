@@ -1,8 +1,5 @@
 # Forma — free online file converter
-# IMPORTANT: replace "your-domain.example" below (and in sitemap.xml,
-# index.html canonical/JSON-LD) with your real domain before submitting
-# the site to search engines.
 User-agent: *
 Allow: /
 
-Sitemap: https://your-domain.example/sitemap.xml
+Sitemap: https://convector.netlify.app/sitemap.xml

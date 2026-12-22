@@ -1,116 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<!-- IMPORTANT: replace "your-domain.example" with your real domain
-     before submitting this sitemap to Google Search Console / Yandex Webmaster. -->
+<!-- Forma sitemap (https://convector.netlify.app/).
+     The app uses hash routing (#/tool/word, #/faq, ...): a #fragment is
+     not a separate URL — search engines strip it and index only the page
+     without it, so hash routes must NOT be listed here. Only the root
+     URL is indexable. If the app later moves to clean URLs
+     (/tool/word without '#'), add those routes to this sitemap. -->
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url>
-    <loc>https://your-domain.example/</loc>
+    <loc>https://convector.netlify.app/</loc>
     <lastmod>2026-12-21</lastmod>
     <changefreq>weekly</changefreq>
     <priority>1.0</priority>
-  </url>
-  <url>
-    <loc>https://your-domain.example/#/tool/word</loc>
-    <lastmod>2026-12-21</lastmod>
-    <priority>0.9</priority>
-  </url>
-  <url>
-    <loc>https://your-domain.example/#/tool/photo</loc>
-    <lastmod>2026-12-21</lastmod>
-    <priority>0.9</priority>
-  </url>
-  <url>
-    <loc>https://your-domain.example/#/tool/images</loc>
-    <lastmod>2026-12-21</lastmod>
-    <priority>0.9</priority>
-  </url>
-  <url>
-    <loc>https://your-domain.example/#/tool/video</loc>
-    <lastmod>2026-12-21</lastmod>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>https://your-domain.example/#/tool/render</loc>
-    <lastmod>2026-12-21</lastmod>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>https://your-domain.example/#/tool/audio</loc>
-    <lastmod>2026-12-21</lastmod>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>https://your-domain.example/#/tool/merge</loc>
-    <lastmod>2026-12-21</lastmod>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>https://your-domain.example/#/tool/split</loc>
-    <lastmod>2026-12-21</lastmod>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>https://your-domain.example/#/tool/compress</loc>
-    <lastmod>2026-12-21</lastmod>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>https://your-domain.example/#/tool/tables</loc>
-    <lastmod>2026-12-21</lastmod>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>https://your-domain.example/#/tool/zip</loc>
-    <lastmod>2026-12-21</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://your-domain.example/#/tool/unzip</loc>
-    <lastmod>2026-12-21</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://your-domain.example/#/tool/icons</loc>
-    <lastmod>2026-12-21</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://your-domain.example/#/tool/qr</loc>
-    <lastmod>2026-12-21</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://your-domain.example/#/tool/html</loc>
-    <lastmod>2026-12-21</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://your-domain.example/#/tool/text</loc>
-    <lastmod>2026-12-21</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://your-domain.example/#/tool/notation</loc>
-    <lastmod>2026-12-21</lastmod>
-    <priority>0.7</priority>
-  </url>
-  <url>
-    <loc>https://your-domain.example/#/faq</loc>
-    <lastmod>2026-12-21</lastmod>
-    <priority>0.8</priority>
-  </url>
-  <url>
-    <loc>https://your-domain.example/#/about</loc>
-    <lastmod>2026-12-21</lastmod>
-    <priority>0.5</priority>
-  </url>
-  <url>
-    <loc>https://your-domain.example/#/privacy</loc>
-    <lastmod>2026-12-21</lastmod>
-    <priority>0.3</priority>
-  </url>
-  <url>
-    <loc>https://your-domain.example/#/terms</loc>
-    <lastmod>2026-12-21</lastmod>
-    <priority>0.3</priority>
   </url>
 </urlset>
