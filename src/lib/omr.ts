@@ -51,6 +51,8 @@ interface OEvent {
   dots: number;
   quarters: number;
   measureRest?: boolean;
+  level?: number; // beam/flag level (1 = eighth, 2 = 16th)
+  timeModification?: { actual: number; normal: number };
 }
 
 interface OStaff {
@@ -754,6 +756,30 @@ function analyzePage(img: ImageData): OStaff[][] {
             heads.splice(i, 1);
         }
       }
+      // Same for digit-shaped glyphs anywhere (tuplet numbers):
+      // drop heads centred inside such a component.
+      {
+        const digitLike = glyphLab.comps.filter((c) => {
+          if (nearestStaff(c.cy) !== siGlobal) return false;
+          const dw = wOf(c);
+          const dh = hOf(c);
+          if (dh < 0.7 * s || dh > 2.8 * s || dw < 0.45 * s || dw > 1.8 * s) return false;
+          return c.count / (dw * dh) > 0.22;
+        });
+        for (let i = heads.length - 1; i >= 0; i--) {
+          const hd = heads[i];
+          if (
+            digitLike.some(
+              (db) =>
+                hd.cx >= db.minX - 0.2 * s && hd.cx <= db.maxX + 0.2 * s &&
+                hd.cy >= db.minY - 0.2 * s && hd.cy <= db.maxY + 0.2 * s &&
+                hOf(hd) <= hOf(db) * 1.15 &&
+                wOf(hd) <= wOf(db) * 1.5,
+            )
+          )
+            heads.splice(i, 1);
+        }
+      }
 
       // Rests: whole/half are solid rectangles hanging from an upper
       // line (whole) or sitting on a lower line (half); eighth is a
@@ -1051,6 +1077,7 @@ function analyzePage(img: ImageData): OStaff[][] {
           type,
           dots: 0,
           quarters: TYPE_QUARTERS[type],
+          level,
           x: Math.min(...list.map((h) => h.comp.cx)),
         };
       }
@@ -1198,6 +1225,68 @@ function analyzePage(img: ImageData): OStaff[][] {
           }
         }
       }
+      // Tuplets: a small "3" digit glyph near a beamed/flagged group
+      // of three notes. The digit sits by the beam, well away from
+      // the noteheads (unlike accidentals, which hug them).
+      {
+        const headCyOf = (ev: OEvent) => {
+          const n = ev.notes[0];
+          if (!n) return 0;
+          const dia = n.octave * 7 + STEPS.indexOf(n.step);
+          return st.bottom - (dia - baseIndex) * (s / 2);
+        };
+        for (const dc of glyphLab.comps) {
+          if (nearestStaff(dc.cy) !== siGlobal) continue;
+          const dw = wOf(dc);
+          const dh = hOf(dc);
+          if (dh < 0.7 * s || dh > 2.2 * s || dw < 0.45 * s || dw > 1.6 * s) continue;
+          if (dc.count / (dw * dh) <= 0.22) continue;
+          if (
+            digitBoxes.some(
+              (db) =>
+                dc.minX <= db.maxX + 0.15 * s && dc.maxX >= db.minX - 0.15 * s &&
+                dc.minY <= db.maxY + 0.15 * s && dc.maxY >= db.minY - 0.15 * s,
+            )
+          )
+            continue;
+          if (classifyDigit(dc) !== 3) continue;
+          let best: { grp: (OEvent & { x: number })[]; dist: number } | null = null;
+          for (const m of measures) {
+            const evs = m as (OEvent & { x: number })[];
+            for (let i = 0; i + 2 < evs.length; i++) {
+              const grp = [evs[i], evs[i + 1], evs[i + 2]];
+              if (grp.some((e) => e.rest || !e.level || e.timeModification)) continue;
+              if (!grp.every((e) => e.level === grp[0].level)) continue;
+              if (dc.cx < grp[0].x - 0.5 * s || dc.cx > grp[2].x + 0.5 * s) continue;
+              {
+                // The digit labels a whole beamed group: if more than
+                // three same-level notes fall inside the window, this
+                // digit belongs to a different group.
+                const nInside = evs.filter(
+                  (e) =>
+                    !e.rest &&
+                    e.level === grp[0].level &&
+                    e.x >= grp[0].x - 0.15 * s &&
+                    e.x <= grp[2].x + 0.15 * s,
+                ).length;
+                if (nInside !== 3) continue;
+              }
+              const minDist = Math.min(...grp.map((e) => Math.abs(dc.cy - headCyOf(e))));
+              if (minDist < 1.6 * s) continue;
+              // Prefer the triple whose centre is closest to the digit.
+              const centre = (grp[0].x + grp[1].x + grp[2].x) / 3;
+              const dist = Math.abs(dc.cx - centre);
+              if (!best || dist < best.dist) best = { grp, dist };
+            }
+          }
+          if (best) {
+            for (const e of best.grp) {
+              e.timeModification = { actual: 3, normal: 2 };
+              e.quarters *= 2 / 3;
+            }
+          }
+        }
+      }
       return {
         clef: (staffPos === 1 ? "F" : "G") as "G" | "F",
         keyFifths: keyFifths || undefined,
@@ -1260,7 +1349,7 @@ function buildMusicXml(systems: OStaff[][]): string {
     }
   }
 
-  const DIV = 4;
+  const DIV = 12;
   const esc = (s: string) =>
     s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const partName = (i: number, total: number) =>
@@ -1293,7 +1382,10 @@ function buildMusicXml(systems: OStaff[][]): string {
                   n.tieStop || n.tieStart
                     ? `<notations>${n.tieStop ? '<tied type="stop"/>' : ""}${n.tieStart ? '<tied type="start"/>' : ""}</notations>`
                     : "";
-                inner += `<note>${ni > 0 ? "<chord/>" : ""}<pitch><step>${n.step}</step>${n.alter ? `<alter>${n.alter}</alter>` : ""}<octave>${n.octave}</octave></pitch><duration>${dur}</duration>${tieXml}<voice>1</voice><type>${ev.type}</type>${dotXml}${n.accidental ? `<accidental>${n.accidental}</accidental>` : ""}${tiedXml}</note>`;
+                const tmXml = ev.timeModification
+                  ? `<time-modification><actual-notes>${ev.timeModification.actual}</actual-notes><normal-notes>${ev.timeModification.normal}</normal-notes></time-modification>`
+                  : "";
+                inner += `<note>${ni > 0 ? "<chord/>" : ""}<pitch><step>${n.step}</step>${n.alter ? `<alter>${n.alter}</alter>` : ""}<octave>${n.octave}</octave></pitch><duration>${dur}</duration>${tieXml}<voice>1</voice><type>${ev.type}</type>${dotXml}${n.accidental ? `<accidental>${n.accidental}</accidental>` : ""}${tmXml}${tiedXml}</note>`;
               });
             }
           }
