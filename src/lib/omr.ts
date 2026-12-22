@@ -24,8 +24,8 @@ import {
  * the standard sharp/flat placement patterns) and explicit
  * accidental glyphs before noteheads are classified sharp/flat/natural
  * — both still basic. Honest limits: one melodic line per staff
- * (chords sharing a stem are kept), flagged eighths read as quarters,
- * complex engraving/photos may misread.
+ * (chords sharing a stem are kept), complex engraving/photos may
+ * misread.
  * Clean black-on-white exports and scans recognize best.
  */
 
@@ -548,6 +548,40 @@ function analyzePage(img: ImageData): OStaff[][] {
         return w >= 0.1 * s && w <= 0.5 * s && h >= 0.1 * s && h <= 0.55 * s && c.count / (w * h) > 0.55;
       });
 
+      // Whole/half rests: solid rectangles hanging from an upper line
+      // (whole) or sitting on a lower line such as the middle (half).
+      const restEvents: (OEvent & { x: number })[] = [];
+      {
+        const headCfg = new Set(heads);
+        const dotCfg = new Set(dots);
+        for (const c of mine) {
+          if (headCfg.has(c) || dotCfg.has(c) || inClef(c)) continue;
+          const w = wOf(c);
+          const h = hOf(c);
+          if (w < 0.7 * s || w > 1.6 * s || h < 0.25 * s || h > 0.8 * s) continue;
+          if (w / h < 1.5 || c.count / (w * h) <= 0.82) continue;
+          if (
+            myBeams.some(
+              (bm) =>
+                c.minX <= bm.maxX + 2 && c.maxX >= bm.minX - 2 &&
+                c.minY <= bm.maxY + 2 && c.maxY >= bm.minY - 2,
+            )
+          )
+            continue;
+          const lineCys = st.lines.map((l) => l.cy);
+          const topOnUpperLine = lineCys.some(
+            (cy, i) => i <= 1 && Math.abs(c.minY - cy) <= 0.35 * s,
+          );
+          const botOnLowerLine = lineCys.some(
+            (cy, i) => i >= 2 && Math.abs(c.maxY - cy) <= 0.35 * s,
+          );
+          if (topOnUpperLine)
+            restEvents.push({ rest: true, notes: [], type: "whole", dots: 0, quarters: 4, x: c.cx });
+          else if (botOnLowerLine)
+            restEvents.push({ rest: true, notes: [], type: "half", dots: 0, quarters: 2, x: c.cx });
+        }
+      }
+
       // Tall narrow glyphs from the pre-stem-removal layer: key-signature
       // sharps/flats, accidentals, clef parts, time-signature digits.
       // Components overlapping a notehead are head+stem constructs of
@@ -604,6 +638,7 @@ function analyzePage(img: ImageData): OStaff[][] {
         filled: boolean;
         stem?: Comp;
         beamed: boolean;
+        flagged: boolean;
         step: string;
         octave: number;
         x: number;
@@ -625,6 +660,8 @@ function analyzePage(img: ImageData): OStaff[][] {
         return all ? black / all > 0.45 : false;
       };
 
+      const headSetAll = new Set(heads);
+      const dotSetAll = new Set(dots);
       const headInfos: HeadInfo[] = heads.map((c) => {
         let stem: Comp | undefined;
         let stemDist = Infinity;
@@ -647,6 +684,49 @@ function analyzePage(img: ImageData): OStaff[][] {
                   (stem!.maxY >= b.minY - 0.35 * s && stem!.maxY <= b.maxY + 0.35 * s)),
             )
           : false;
+        // Flagged eighth: a flag component (still in the ink layer,
+        // since only stem columns were removed) hugging the right of
+        // the stem's far end.
+        let flagged = false;
+        if (stem && !beamed) {
+          const upExt = c.minY - stem.minY;
+          const downExt = stem.maxY - c.maxY;
+          const up = upExt > downExt && upExt > 0.25 * s;
+          const endY = up ? stem.minY : stem.maxY;
+          for (const fc of mine) {
+            if (headSetAll.has(fc) || dotSetAll.has(fc)) continue;
+            if (
+              myBeams.some(
+                (bm) =>
+                  fc.minX <= bm.maxX + 2 && fc.maxX >= bm.minX - 2 &&
+                  fc.minY <= bm.maxY + 2 && fc.maxY >= bm.minY - 2,
+              )
+            )
+              continue;
+            // Not a (part of a) notehead — e.g. a merged chord comp
+            // that was later split into pseudo-heads.
+            if (
+              heads.some(
+                (hd) =>
+                  fc.minX <= hd.maxX + 0.2 * s && fc.maxX >= hd.minX - 0.2 * s &&
+                  fc.minY <= hd.maxY + 0.2 * s && fc.maxY >= hd.minY - 0.2 * s,
+              )
+            )
+              continue;
+            const fw = wOf(fc);
+            const fh = hOf(fc);
+            if (fh < 0.9 * s || fh > 2.6 * s || fw < 0.25 * s || fw > 1.3 * s) continue;
+            if (fc.count / (fw * fh) <= 0.15) continue;
+            if (fc.minX > stem.maxX + 0.2 * s || fc.maxX < stem.cx) continue;
+            if (up) {
+              if (fc.minY > endY + 0.35 * s || fc.maxY < endY + 0.5 * s) continue;
+            } else {
+              if (fc.maxY < endY - 0.35 * s || fc.minY > endY - 0.5 * s) continue;
+            }
+            flagged = true;
+            break;
+          }
+        }
         const stepOffset = Math.round((st.bottom - c.cy) / (s / 2));
         const diatonic = baseIndex + stepOffset;
         // Explicit accidental glyph immediately left of this head?
@@ -671,6 +751,7 @@ function analyzePage(img: ImageData): OStaff[][] {
           filled: centerFilled(c),
           stem,
           beamed,
+          flagged,
           step: STEPS[((diatonic % 7) + 7) % 7],
           octave: Math.floor(diatonic / 7),
           x: c.cx,
@@ -683,10 +764,11 @@ function analyzePage(img: ImageData): OStaff[][] {
         const first = list[0];
         const hasStem = !!first.stem;
         const beamed = list.some((h) => h.beamed);
+        const flaggedEv = list.some((h) => h.flagged);
         let type: string;
         if (!first.filled && !hasStem) type = "whole";
         else if (!first.filled) type = "half";
-        else if (beamed) type = "eighth";
+        else if (beamed || flaggedEv) type = "eighth";
         else type = "quarter";
         return {
           rest: false,
@@ -719,6 +801,7 @@ function analyzePage(img: ImageData): OStaff[][] {
       for (const hi of headInfos) if (!inChord.has(hi)) events.push(eventFromHeads([hi]));
       for (const list of byStem.values())
         if (list.length > 1) events.push(eventFromHeads(list));
+      events.push(...restEvents);
 
       // Augmentation dots.
       for (const d of dots) {
