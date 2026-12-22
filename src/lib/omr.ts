@@ -42,6 +42,7 @@ interface ONote {
   alter?: number;
   accidental?: string; // explicit glyph: sharp | flat | natural
   tieStart?: boolean;
+  dynamics?: string[];
   slurStart?: boolean;
   slurStop?: boolean;
   tieStop?: boolean;
@@ -542,6 +543,119 @@ function analyzePage(img: ImageData): OStaff[][] {
     else systemsIdx.push([si]);
   });
 
+  // Dynamics letters (p/m/f/s/z) classified by shape: holes,
+  // aspect, stem/corner ink. Only clusters spelling a known
+  // dynamic are accepted by the caller.
+  const classifyDynLetter = (c: Comp): string | null => {
+    const id = glyphLab.comps.indexOf(c);
+    if (id < 0) return null;
+    const isInk = (x: number, y: number) =>
+      x >= 0 && y >= 0 && x < W && y < H && glyphLab.label[y * W + x] === id;
+    const dw = wOf(c);
+    const dh = hOf(c);
+    if (!dw || !dh) return null;
+    const aspect = dw / dh;
+    const x0 = c.minX - 1;
+    const y0 = c.minY - 1;
+    const bw = c.maxX + 2 - x0;
+    const bh = c.maxY + 2 - y0;
+    const seen = new Uint8Array(bw * bh);
+    const stack: number[] = [];
+    for (let x = 0; x < bw; x++) stack.push(x, (bh - 1) * bw + x);
+    for (let y = 0; y < bh; y++) stack.push(y * bw, y * bw + bw - 1);
+    while (stack.length) {
+      const i = stack.pop()!;
+      if (seen[i]) continue;
+      const px = x0 + (i % bw);
+      const py = y0 + Math.floor(i / bw);
+      if (px >= 0 && py >= 0 && px < W && py < H && isInk(px, py)) continue;
+      seen[i] = 1;
+      const ix = i % bw;
+      const iy = Math.floor(i / bw);
+      if (ix > 0) stack.push(i - 1);
+      if (ix < bw - 1) stack.push(i + 1);
+      if (iy > 0) stack.push(i - bw);
+      if (iy < bh - 1) stack.push(i + bw);
+    }
+    let holes = 0;
+    let holeSumY = 0;
+    let holeArea = 0;
+    const hSeen = new Uint8Array(bw * bh);
+    for (let i = 0; i < bw * bh; i++) {
+      if (seen[i] || hSeen[i]) continue;
+      const px = x0 + (i % bw);
+      const py = y0 + Math.floor(i / bw);
+      if (px >= 0 && py >= 0 && px < W && py < H && isInk(px, py)) {
+        hSeen[i] = 1;
+        continue;
+      }
+      let area = 0;
+      let sumY = 0;
+      const st2 = [i];
+      hSeen[i] = 1;
+      while (st2.length) {
+        const j = st2.pop()!;
+        area++;
+        sumY += y0 + Math.floor(j / bw);
+        const jx = j % bw;
+        const jy = Math.floor(j / bw);
+        const nb = [
+          jx > 0 ? j - 1 : -1,
+          jx < bw - 1 ? j + 1 : -1,
+          jy > 0 ? j - bw : -1,
+          jy < bh - 1 ? j + bw : -1,
+        ];
+        for (const n of nb) {
+          if (n < 0 || seen[n] || hSeen[n]) continue;
+          hSeen[n] = 1;
+          if (!isInk(x0 + (n % bw), y0 + Math.floor(n / bw))) st2.push(n);
+        }
+      }
+      if (area >= 3) {
+        holes++;
+        holeArea += area;
+        holeSumY += sumY;
+      }
+    }
+    const holeYrel = holes
+      ? (holeSumY / Math.max(1, holeArea) - c.minY) / dh
+      : 0;
+    const band = (
+      yf0: number,
+      yf1: number,
+      xf0: number,
+      xf1: number,
+    ): number => {
+      let ink = 0;
+      let tot = 0;
+      const yy0 = c.minY + Math.floor(yf0 * dh);
+      const yy1 = c.minY + Math.floor(yf1 * dh);
+      const xx0 = c.minX + Math.floor(xf0 * dw);
+      const xx1 = c.minX + Math.floor(xf1 * dw);
+      for (let y = yy0; y <= yy1; y++)
+        for (let x = xx0; x <= xx1; x++) {
+          tot++;
+          if (isInk(x, y)) ink++;
+        }
+      return tot ? ink / tot : 0;
+    };
+    if (aspect >= 1.12) return holes === 0 ? "m" : null;
+    // p: one bowl hole in the upper part, empty lower-right
+    if (holes === 1 && holeYrel < 0.62 && band(0.7, 1, 0.55, 1) < 0.35)
+      return "p";
+    if (holes > 0) return null;
+    // z: solid top and bottom bars (s curves away at the corners)
+    if (
+      band(0, 0.12, 0, 1) + band(0.88, 1, 0, 1) > 1.22 &&
+      band(0, 0.16, 0, 0.34) > 0.4 &&
+      band(0.84, 1, 0.66, 1) > 0.35
+    )
+      return "z";
+    // f comes back as provisional "s" here; pass 2 reclassifies by
+    // height (ascender above the x-height line).
+    return "s";
+  };
+
   const STEPS = ["C", "D", "E", "F", "G", "A", "B"];
   let scoreTimeSig: { beats: number; beatType: number } | null = null;
   const systemsOut: OStaff[][] = systemsIdx.map((sys) =>
@@ -569,8 +683,96 @@ function analyzePage(img: ImageData): OStaff[][] {
         clefBoxes.some(
           (b) => c.cx >= b.minX && c.cx <= b.maxX && c.cy >= b.minY && c.cy <= b.maxY,
         );
+      // Dynamics letter clusters below the staff (validated words
+      // only): their letter fragments must not become noteheads.
+      const dynClusters: { word: string; cx: number; boxes: Comp[] }[] = [];
+      {
+        const cand = glyphLab.comps.filter((c) => {
+          if (nearestStaff(c.cy) !== siGlobal) return false;
+          const dw = wOf(c);
+          const dh = hOf(c);
+          return (
+            dw >= 0.25 * s &&
+            dw <= 2.4 * s &&
+            dh >= 0.5 * s &&
+            dh <= 3.2 * s &&
+            c.minY > st.bottom + 0.3 * s &&
+            c.cy <= st.bottom + 4.5 * s &&
+            c.count / (dw * dh) > 0.15
+          );
+        });
+        cand.sort((a, b) => a.minX - b.minX);
+        const clusters: Comp[][] = [];
+        for (const c of cand) {
+          const cur = clusters[clusters.length - 1];
+          if (cur && c.minX - cur[cur.length - 1].maxX < 0.9 * s) cur.push(c);
+          else clusters.push([c]);
+        }
+        const VALID = new Set([
+          "p", "pp", "ppp", "pppp", "mp", "mf", "f", "ff", "fff", "ffff",
+          "sf", "sfz", "rf", "rfz", "fp",
+        ]);
+        // Pass 1 + pass 2 (f by ascender height vs the staff's
+        // x-height letters).
+        const letterOf = new Map<Comp, string | null>();
+        for (const c of cand) letterOf.set(c, classifyDynLetter(c));
+        const medOf = (arr: number[]) => {
+          if (!arr.length) return 0;
+          const a = [...arr].sort((x, y) => x - y);
+          return a[Math.floor(a.length / 2)];
+        };
+        const xHeights = cand
+          .filter((c) => ["m", "s", "z"].includes(letterOf.get(c) || ""))
+          .map((c) => hOf(c));
+        const staffX = medOf(xHeights);
+        const refTop = medOf(
+          cand
+            .filter((c) => ["m", "s", "z", "p"].includes(letterOf.get(c) || ""))
+            .map((c) => c.minY),
+        );
+        if (staffX > 0)
+          for (const c of cand)
+            if (
+              letterOf.get(c) === "s" &&
+              hOf(c) > 1.3 * staffX &&
+              c.minY < refTop - 0.12 * hOf(c)
+            )
+              letterOf.set(c, "f");
+        for (const cl of clusters) {
+          const letters = cl.map((c) => letterOf.get(c) ?? null);
+          if (letters.some((l) => !l)) continue;
+          const word = letters.join("");
+          if (!VALID.has(word)) continue;
+          dynClusters.push({
+            word,
+            cx: cl.reduce((a, c) => a + c.cx, 0) / cl.length,
+            boxes: cl,
+          });
+        }
+      }
       const heads = mine.filter((c) => {
         if (inClef(c)) return false;
+        // Heads centred inside a validated dynamics letter are
+        // letter fragments (e.g. the bowl of "p" after stem masking).
+        if (
+          dynClusters.some((cl) =>
+            cl.boxes.some(
+              (b) =>
+                c.cx >= b.minX - 0.15 * s &&
+                c.cx <= b.maxX + 0.15 * s &&
+                c.cy >= b.minY - 0.15 * s &&
+                c.cy <= b.maxY + 0.15 * s,
+            ),
+          )
+        )
+          return false;
+        // Far from the staff a real head sits on the diatonic grid;
+        // text fragments generally do not.
+        if (c.cy > st.bottom + 2.2 * s || c.cy < st.top - 2.2 * s) {
+          const steps = Math.abs((st.bottom - c.cy) / (s / 2));
+          if (Math.abs(steps - Math.round(steps)) * (s / 2) > 0.18 * s)
+            return false;
+        }
         const w = wOf(c);
         const h = hOf(c);
         if (w < 0.75 * s || w > 2.3 * s || h < 0.45 * s || h > 1.5 * s) return false;
@@ -1344,6 +1546,24 @@ function analyzePage(img: ImageData): OStaff[][] {
           }
         }
       }
+      // Dynamics: validated clusters attach to the nearest event.
+      {
+        const flatEvs = measures.flat() as (OEvent & { x: number })[];
+        for (const cl of dynClusters) {
+          let best: (OEvent & { x: number }) | null = null;
+          let bd = Infinity;
+          for (const e of flatEvs) {
+            if (e.rest) continue;
+            const d = Math.abs(e.x - cl.cx);
+            if (d < bd) {
+              bd = d;
+              best = e;
+            }
+          }
+          if (!best || bd > 2.0 * s || !best.notes.length) continue;
+          if (!best.notes[0].dynamics) best.notes[0].dynamics = [cl.word];
+        }
+      }
       // Tuplets: a small "3" digit glyph near a beamed/flagged group
       // of three notes. The digit sits by the beam, well away from
       // the noteheads (unlike accidentals, which hug them).
@@ -1551,6 +1771,10 @@ function buildMusicXml(systems: OStaff[][]): string {
   }
 
   const DIV = 12;
+  const DYN_TAGS = new Set([
+    "p", "pp", "ppp", "pppp", "mp", "mf", "f", "ff", "fff", "ffff",
+    "sf", "sfz", "rf", "rfz",
+  ]);
   const esc = (s: string) =>
     s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const partName = (i: number, total: number) =>
@@ -1577,6 +1801,13 @@ function buildMusicXml(systems: OStaff[][]): string {
             if (ev.rest) {
               inner += `<note><rest${ev.measureRest ? ' measure="yes"' : ""}/><duration>${dur}</duration><voice>1</voice><type>${ev.measureRest ? "whole" : ev.type}</type>${dotXml}</note>`;
             } else {
+              const dynNames = (ev.notes[0]?.dynamics ?? []).filter((d) =>
+                DYN_TAGS.has(d),
+              );
+              if (dynNames.length)
+                inner += `<direction><direction-type><dynamics>${dynNames
+                  .map((d) => `<${d}/>`)
+                  .join("")}</dynamics></direction-type></direction>`;
               ev.notes.forEach((n, ni) => {
                 const tieXml = `${n.tieStop ? '<tie type="stop"/>' : ""}${n.tieStart ? '<tie type="start"/>' : ""}`;
                 const slurXml = `${n.slurStop ? '<slur type="stop"/>' : ""}${n.slurStart ? '<slur type="start"/>' : ""}`;
