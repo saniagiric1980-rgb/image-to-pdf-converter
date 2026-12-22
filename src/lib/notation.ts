@@ -54,6 +54,8 @@ interface NMeasure {
   clef?: string; // sign letter: G, F, C…
   keyFifths?: number;
   timeSig?: [number, number];
+  repeatStart?: boolean;
+  repeatEnd?: number; // total number of plays (2 = repeat once)
 }
 interface NStaff {
   name: string;
@@ -303,6 +305,20 @@ function parseMusicXml(text: string): NStaff[] {
         if (node.nodeType !== 1) continue;
         const el = node as Element;
 
+        if (el.localName === "barline") {
+          const rep = kid(el, "repeat");
+          if (rep) {
+            const dir = rep.getAttribute("direction");
+            const meas = ensure(0, mi);
+            if (dir === "forward") meas.repeatStart = true;
+            if (dir === "backward") {
+              const times = parseInt(rep.getAttribute("times") || "", 10);
+              meas.repeatEnd = times > 0 ? times : 2;
+            }
+          }
+          continue;
+        }
+
         if (el.localName === "attributes") {
           const d = intTxt(el, "divisions");
           if (d) divisions = d;
@@ -547,6 +563,12 @@ function parseMscx(text: string): NStaff[] {
         }
       };
       findAttrs(measureEl);
+      if (kid(measureEl, "startRepeat")) meas.repeatStart = true;
+      const erEl = kid(measureEl, "endRepeat");
+      if (erEl) {
+        const er = parseInt(erEl.textContent || "", 10);
+        if (er > 0) meas.repeatEnd = er;
+      }
 
       for (const voiceEl of kids(measureEl, "voice")) {
         findAttrs(voiceEl);
@@ -915,7 +937,16 @@ function emitMusicXml(staves: NStaff[]): string {
               staffNo,
             );
         });
-        measuresXml += `<measure number="${mi + 1}">${inner}</measure>`;
+        const rm = list[0]?.measures[mi];
+        const leftBar = rm?.repeatStart
+          ? `<barline location="left"><bar-style>heavy-light</bar-style><repeat direction="forward"/></barline>`
+          : "";
+        const rightBar = rm?.repeatEnd
+          ? `<barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward"${
+              rm.repeatEnd !== 2 ? ` times="${rm.repeatEnd}"` : ""
+            }/></barline>`
+          : "";
+        measuresXml += `<measure number="${mi + 1}">${leftBar}${inner}${rightBar}</measure>`;
       }
       return `<part id="P${gi + 1}">${measuresXml}</part>`;
     })
@@ -1071,7 +1102,9 @@ function emitMscx(staves: NStaff[]): string {
               return `<voice>${prefix}${body}</voice>`;
             })
             .join("");
-          return `<Measure>${voices}</Measure>`;
+          const sr = m?.repeatStart ? "<startRepeat/>" : "";
+          const er = m?.repeatEnd ? `<endRepeat>${m.repeatEnd}</endRepeat>` : "";
+          return `<Measure>${sr}${er}${voices}</Measure>`;
         })
         .join("");
       return `<Staff id="${ids.get(st)}">${measures}</Staff>`;

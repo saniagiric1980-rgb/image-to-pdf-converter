@@ -60,6 +60,8 @@ interface OStaff {
   keyFifths?: number;
   timeSig?: { beats: number; beatType: number };
   measures: OEvent[][];
+  repeatStarts?: number[]; // local measure indices with a forward repeat
+  repeatEnds?: number[]; // local measure indices with a backward repeat
 }
 
 // Standard key-signature glyph positions as diatonic offsets from the
@@ -297,6 +299,19 @@ function analyzePage(img: ImageData): OStaff[][] {
     }
   });
   for (const arr of barlineXByStaff.values()) arr.sort((a, b) => a - b);
+  // A repeat/final sign is a thin+thick bar pair a few px apart;
+  // collapse each cluster into one measure boundary.
+  for (const [si, arr] of barlineXByStaff) {
+    const s = staves[si].spacing;
+    const out: number[] = [];
+    for (const x of arr) {
+      const last = out[out.length - 1];
+      if (last !== undefined && x - last < 2.6 * s)
+        out[out.length - 1] = (last + x) / 2;
+      else out.push(x);
+    }
+    barlineXByStaff.set(si, out);
+  }
 
   // --- Stems: long vertical runs in thin columns ---
   const stemMask = new Uint8Array(W * H);
@@ -764,6 +779,10 @@ function analyzePage(img: ImageData): OStaff[][] {
           const dw = wOf(c);
           const dh = hOf(c);
           if (dh < 0.7 * s || dh > 2.8 * s || dw < 0.45 * s || dw > 1.8 * s) return false;
+          // A stemless notehead glyph (wide ellipse) is not a digit:
+          // digits are taller than wide. Without this, whole/half
+          // heads would be eaten by their own glyph components.
+          if (dh <= 1.15 * s && dw >= 1.05 * dh) return false;
           return c.count / (dw * dh) > 0.22;
         });
         for (let i = heads.length - 1; i >= 0; i--) {
@@ -1125,6 +1144,7 @@ function analyzePage(img: ImageData): OStaff[][] {
       events.sort((a, b) => a.x - b.x);
 
       let measures: OEvent[][];
+      let boundaryOffset = 0; // leading empty measures dropped below
       if (barlines.length) {
         measures = Array.from({ length: barlines.length + 1 }, () => []);
         for (const ev of events) {
@@ -1134,6 +1154,10 @@ function analyzePage(img: ImageData): OStaff[][] {
         }
         while (measures.length > 1 && !measures[measures.length - 1].length)
           measures.pop();
+        while (measures.length > 1 && !measures[0].length) {
+          measures.shift();
+          boundaryOffset++;
+        }
       } else {
         measures = [[]];
         let sum = 0;
@@ -1287,11 +1311,77 @@ function analyzePage(img: ImageData): OStaff[][] {
           }
         }
       }
+      // Repeat signs: a thick bar with a vertically paired pair of
+      // dots in the middle spaces on one side. Dots to the left of
+      // the thick bar = backward repeat; to the right = forward.
+      const repeatStarts: number[] = [];
+      const repeatEnds: number[] = [];
+      if (barlines.length) {
+        const dots = glyphLab.comps.filter((c) => {
+          if (nearestStaff(c.cy) !== siGlobal) return false;
+          const dw = wOf(c);
+          const dh = hOf(c);
+          return (
+            dw >= 0.12 * s &&
+            dw <= 0.8 * s &&
+            dh >= 0.12 * s &&
+            dh <= 0.8 * s &&
+            c.count / (dw * dh) > 0.45 &&
+            c.cy >= st.top + 1.0 * s &&
+            c.cy <= st.top + 3.0 * s
+          );
+        });
+        const hasDotPair = (x0: number, x1: number) => {
+          const inX = dots.filter((d) => d.cx >= x0 && d.cx <= x1);
+          return inX.some(
+            (u) =>
+              u.cy < st.top + 2 * s &&
+              inX.some(
+                (l) =>
+                  l.cy >= st.top + 2 * s && Math.abs(l.cx - u.cx) <= 0.5 * s,
+              ),
+          );
+        };
+        for (const c of cleanLab.comps) {
+          if (nearestStaff(c.cy) !== siGlobal) continue;
+          const bw = wOf(c);
+          if (bw < 0.18 * s || bw > 0.55 * s) continue;
+          if (
+            hOf(c) < 3.2 * s ||
+            c.minY > st.top + 0.7 * s ||
+            c.maxY < st.bottom - 0.7 * s
+          )
+            continue;
+          let bi = -1;
+          let bd = Infinity;
+          barlines.forEach((bx, i) => {
+            const d = Math.abs(bx - c.cx);
+            if (d < bd) {
+              bd = d;
+              bi = i;
+            }
+          });
+          if (bi < 0 || bd > 1.6 * s) continue;
+          const off = boundaryOffset;
+          if (hasDotPair(c.minX - 1.9 * s, c.minX - 0.15 * s)) {
+            const mi2 = bi - off;
+            if (mi2 >= 0 && mi2 < measures.length && !repeatEnds.includes(mi2))
+              repeatEnds.push(mi2);
+          }
+          if (hasDotPair(c.maxX + 0.15 * s, c.maxX + 1.9 * s)) {
+            const mi2 = bi + 1 - off;
+            if (mi2 >= 0 && mi2 < measures.length && !repeatStarts.includes(mi2))
+              repeatStarts.push(mi2);
+          }
+        }
+      }
       return {
         clef: (staffPos === 1 ? "F" : "G") as "G" | "F",
         keyFifths: keyFifths || undefined,
         timeSig: effTs || undefined,
         measures,
+        repeatStarts: repeatStarts.length ? repeatStarts : undefined,
+        repeatEnds: repeatEnds.length ? repeatEnds : undefined,
       };
     }),
   );
@@ -1307,6 +1397,8 @@ function buildMusicXml(systems: OStaff[][]): string {
     keyFifths?: number;
     timeSig?: { beats: number; beatType: number };
     measures: OEvent[][];
+    repeatStarts?: Set<number>;
+    repeatEnds?: Set<number>;
   }[] = [];
   for (let pos = 0; pos < maxPos; pos++) {
     const kf = systems.map((sys) => sys[pos]?.keyFifths).find((v) => v !== undefined);
@@ -1315,13 +1407,27 @@ function buildMusicXml(systems: OStaff[][]): string {
       systems.flat().find((st) => st.timeSig)?.timeSig;
     const qpm = ts ? (ts.beats * 4) / ts.beatType : 4;
     const measures: OEvent[][] = [];
+    const repeatStarts = new Set<number>();
+    const repeatEnds = new Set<number>();
     for (const sys of systems) {
+      const offset = measures.length;
       const refCount = Math.max(1, ...sys.map((st) => st.measures.length));
       const own = sys[pos]?.measures || [];
+      for (const idx of sys[pos]?.repeatStarts ?? [])
+        if (offset + idx < offset + refCount) repeatStarts.add(offset + idx);
+      for (const idx of sys[pos]?.repeatEnds ?? [])
+        if (offset + idx < offset + refCount) repeatEnds.add(offset + idx);
       for (let i = 0; i < refCount; i++)
         measures.push(own[i]?.length ? own[i] : [wholeRest(qpm)]);
     }
-    parts.push({ clef: systems[0]?.[pos]?.clef || "G", keyFifths: kf, timeSig: ts, measures });
+    parts.push({
+      clef: systems[0]?.[pos]?.clef || "G",
+      keyFifths: kf,
+      timeSig: ts,
+      measures,
+      repeatStarts: repeatStarts.size ? repeatStarts : undefined,
+      repeatEnds: repeatEnds.size ? repeatEnds : undefined,
+    });
   }
   const maxMeasures = Math.max(1, ...parts.map((p) => p.measures.length));
   for (const p of parts)
@@ -1389,6 +1495,10 @@ function buildMusicXml(systems: OStaff[][]): string {
               });
             }
           }
+          if (p.repeatStarts?.has(mi))
+            inner += `<barline location="left"><bar-style>heavy-light</bar-style><repeat direction="forward"/></barline>`;
+          if (p.repeatEnds?.has(mi))
+            inner += `<barline location="right"><bar-style>light-heavy</bar-style><repeat direction="backward"/></barline>`;
           return `<measure number="${mi + 1}">${inner}</measure>`;
         })
         .join("");
