@@ -33,6 +33,15 @@ import { Workspace } from "./Workspace";
 import { AdSense } from "./components/AdSense";
 import { ADSENSE_SLOTS } from "./adsense.config";
 
+/** Per-tool <title> for search engines (falls back to "<title> online — Forma"). */
+const TOOL_TITLES: Record<string, string> = {
+  word: "Word to PDF online — DOCX to PDF converter — Forma",
+  photo: "JPG to PDF online — photos to PDF converter — Forma",
+  images: "HEIC to JPG online — image converter — Forma",
+  video: "Video to MP3 and GIF online — MP4 converter — Forma",
+  render: "PDF to JPG online — PDF to images converter — Forma",
+};
+
 const PAGE_TITLES: Record<string, string> = {
   faq: "Frequently Asked Questions",
   privacy: INFO_PAGES.privacy.title,
@@ -97,10 +106,10 @@ export default function App() {
     window.scrollTo({ top: 0 });
     document.title =
       route.name === "tool" && tool
-        ? `${tool.title} online — Forma`
+        ? (TOOL_TITLES[tool.id] ?? `${tool.title} online — Forma`)
         : route.name === "page"
           ? `${PAGE_TITLES[route.id] ?? "Forma"} — Forma`
-          : "Forma — online file converter: images to PDF, Word to PDF, tables and archives";
+          : "Forma — Word to PDF, JPG to PDF, HEIC to JPG, video to MP3 converter online (free)";
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [route]);
 
@@ -331,7 +340,7 @@ export default function App() {
             <p>
               {tool
                 ? tool.description
-                : "Convert documents, images, music and video right in your browser — no server uploads, watermarks or sign-up"}
+                : "Convert documents, images, music and video right in your browser — no server uploads, watermarks or sign-up. Popular conversions: Word to PDF, JPG to PDF, HEIC to JPG, PDF to JPG, video to MP3 and GIF"}
             </p>
             {!tool && (
               <div className="badges" aria-label="Benefits">

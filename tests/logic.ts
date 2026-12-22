@@ -62,7 +62,7 @@ eq("auto pdf has merge", options([F("a.pdf")]).includes("merge"), true);
 eq("auto mp3 has wav", options([F("a.mp3")]).includes("wav"), true);
 eq("auto mp3 no same-format", options([F("a.mp3")]).includes("mp3"), false);
 check("auto always has zip", options([F("a.jpg")]).includes("zip"));
-check("auto mixed jpg+pdf only zip", JSON.stringify(options([F("a.jpg"), F("b.pdf")])) === JSON.stringify(["zip"]));
+check("auto mixed jpg+pdf has zip+notation", options([F("a.jpg"), F("b.pdf")]).includes("zip") && options([F("a.jpg"), F("b.pdf")]).includes("mscz") && options([F("a.jpg"), F("b.pdf")]).includes("musicxml"));
 
 console.log("options — режим инструмента (тот же формат должен быть доступен)");
 const audio = tools.find((t) => t.id === "audio")!;
@@ -90,6 +90,30 @@ eq("notation mxl→mscz", options([F("a.mxl")], notation).includes("mscz"), true
 eq("notation musicxml→mscz", options([F("a.musicxml")], notation).includes("mscz"), true);
 eq("notation xml→mxl", options([F("a.xml")], notation).includes("mxl"), true);
 eq("notation xml→mscz", options([F("a.xml")], notation).includes("mscz"), true);
+eq("notation pdf→mscz (OCR)", options([F("a.pdf")], notation).includes("mscz"), true);
+eq("notation pdf→musicxml (OCR)", options([F("a.pdf")], notation).includes("musicxml"), true);
+eq("notation png→mscz (OCR)", options([F("a.png")], notation).includes("mscz"), true);
+eq("notation png→musicxml (OCR)", options([F("a.png")], notation).includes("musicxml"), true);
+eq("notation jpg→mscz (OCR)", options([F("a.jpeg")], notation).includes("mscz"), true);
+check("notation supports pdf input", supports(notation, F("a.pdf")));
+check("notation supports png input", supports(notation, F("a.png")));
+eq("notation heic→mscz (OCR)", options([F("a.heic")], notation).includes("mscz"), true);
+
+console.log("HEIC и видео→MP3");
+const photo = tools.find((t) => t.id === "photo")!;
+const video = tools.find((t) => t.id === "video")!;
+check("images supports heic", supports(images, F("IMG_0001.HEIC")));
+check("images supports heif", supports(images, F("a.heif")));
+check("photo supports heic", supports(photo, F("a.heic")));
+eq("images heic→jpg allowed", options([F("a.heic")], images).includes("jpg"), true);
+eq("images heic→png allowed", options([F("a.heic")], images).includes("png"), true);
+eq("photo heic→pdf allowed", options([F("a.heic")], photo).includes("pdf"), true);
+eq("photo jpg→pdf allowed", options([F("a.jpg")], photo).includes("pdf"), true);
+eq("video mp4→mp3 allowed", options([F("a.mp4")], video).includes("mp3"), true);
+eq("video webm→mp3 allowed", options([F("a.webm")], video).includes("mp3"), true);
+eq("video mp4→gif allowed", options([F("a.mp4")], video).includes("gif"), true);
+eq("auto heic has jpg", options([F("a.heic")]).includes("jpg"), true);
+eq("word docx→pdf in auto", options([F("a.docx")]).includes("pdf"), true);
 
 console.log("parseHash");
 eq("home", parseHash("#/"), { name: "home" });

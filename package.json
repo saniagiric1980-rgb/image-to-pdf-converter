@@ -1,6 +1,6 @@
 {
   "name": "forma-converter",
-  "version": "1.4.0",
+  "version": "1.6.0",
   "private": true,
   "type": "module",
   "description": "Free in-browser file converter: images to PDF, Word to PDF, PDF to Word and images, MP3/WAV audio, video to GIF, HTML and Markdown, tables, archives, QR codes. No server.",
@@ -19,6 +19,7 @@
     "docx": "^9.18.0",
     "dompurify": "^3.5.2",
     "gifenc": "^1.0.3",
+    "heic2any": "^0.0.4",
     "html2canvas": "^1.4.1",
     "jspdf": "^4.2.1",
     "jszip": "^3.10.2",

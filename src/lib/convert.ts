@@ -8,10 +8,11 @@ import { compress } from "./compress";
 import { word } from "./word";
 import { textDoc, textToAny } from "./text";
 import { convertAudio } from "./audio";
-import { videoGif, videoFrame } from "./video";
+import { videoGif, videoFrame, videoToMp3 } from "./video";
 import { pdfToTextDocx } from "./pdfDocx";
 import { qrConvert } from "./qr";
 import { convertNotation } from "./notation";
+import { convertOcr, NOTATION_OUTPUTS, OMR_EXTS } from "./omr";
 
 export async function convert(
   files: File[],
@@ -31,14 +32,19 @@ export async function convert(
   if (to === "compress") return compress(f, s, progress);
   if (to === "base64" || to === "favicon" || to === "ico") return icons(f, to, s);
 
-  // Video: whole GIF or a single frame
+  // Video: whole GIF, a single frame, or extracted MP3 audio
   if (to === "gif" && VIDEO_EXTS.includes(from)) return videoGif(f, s, progress);
   if (VIDEO_EXTS.includes(from) && (to === "jpg" || to === "png"))
     return videoFrame(f, to, s, progress);
+  if (to === "mp3" && VIDEO_EXTS.includes(from)) return videoToMp3(f, s, progress);
 
   // Music: MP3 / WAV with trimming, speed and volume
   if ((to === "mp3" || to === "wav") && AUDIO_EXTS.includes(from))
     return convertAudio(f, to, s, progress);
+
+  // Sheet-music recognition: PDF/image pages → .mscz/.mscx/.mxl/.musicxml
+  if (OMR_EXTS.includes(from) && NOTATION_OUTPUTS.includes(to))
+    return convertOcr(files, to, s, progress);
 
   // Notation: .mscz/.mscx and .mxl/.musicxml (ZIP containers)
   if (

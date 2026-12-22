@@ -1,0 +1,695 @@
+import { ext, stem, type Progress, type Settings } from "../catalog";
+import { renderToCanvas } from "./images";
+import { render } from "./render";
+import {
+  containerXml,
+  musicxmlToMscx,
+  packText,
+} from "./notation";
+
+/**
+ * Basic optical music recognition (OMR): sheet-music pages given as
+ * images (PNG/JPG/…) or PDF are analyzed locally and turned into a
+ * MusicXML score (then optionally packed into .mscz/.mxl).
+ *
+ * Pipeline per page: binarize (Otsu) → find 5-line staves by row
+ * projection → remove staff lines → detect barlines and remove them →
+ * remove stems (long vertical runs) → remove short horizontal strokes
+ * (ledger lines, keeping beams) → connected components on what is left
+ * gives noteheads, beams and dots → pitches from vertical position
+ * (treble clef for the top staff of a system, bass for the second),
+ * durations from filled/hollow heads + stems + beams.
+ *
+ * Honest limits: one melodic line per staff (chords sharing a stem are
+ * kept), no key signatures/accidentals (C major assumed), flagged
+ * eighths read as quarters, complex engraving/photos may misread.
+ * Clean black-on-white exports and scans recognize best.
+ */
+
+export const OMR_EXTS = ["pdf", "png", "jpg", "webp", "gif", "bmp", "avif", "svg", "heic", "heif"];
+export const NOTATION_OUTPUTS = ["mscz", "mscx", "mxl", "musicxml"];
+
+const TYPE_QUARTERS: Record<string, number> = {
+  whole: 4, half: 2, quarter: 1, eighth: 0.5,
+};
+
+interface OEvent {
+  rest: boolean;
+  notes: { step: string; octave: number }[];
+  type: string;
+  dots: number;
+  quarters: number;
+  measureRest?: boolean;
+}
+
+interface OStaff {
+  clef: "G" | "F";
+  measures: OEvent[][];
+}
+
+interface Comp {
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  count: number;
+  cx: number;
+  cy: number;
+}
+
+interface StaffGeom {
+  top: number;
+  spacing: number;
+  bottom: number;
+  lines: { cy: number; th: number }[];
+}
+
+const NO_STAFF_ERROR =
+  "No staff lines found. Upload a clear image or PDF of sheet music (black notation on white paper) — for PDF, try 300 DPI resolution.";
+
+function wholeRest(): OEvent {
+  return { rest: true, notes: [], type: "whole", dots: 0, quarters: 4, measureRest: true };
+}
+
+/** Otsu threshold over a grayscale buffer. */
+function otsu(gray: Uint8Array): number {
+  const hist = new Uint32Array(256);
+  for (const v of gray) hist[v]++;
+  const total = gray.length;
+  let sum = 0;
+  for (let i = 0; i < 256; i++) sum += i * hist[i];
+  let sumB = 0;
+  let wB = 0;
+  let best = -1;
+  let threshold = 128;
+  for (let i = 0; i < 256; i++) {
+    wB += hist[i];
+    if (!wB) continue;
+    const wF = total - wB;
+    if (!wF) break;
+    sumB += i * hist[i];
+    const mB = sumB / wB;
+    const mF = (sum - sumB) / wF;
+    const between = wB * wF * (mB - mF) * (mB - mF);
+    if (between > best) {
+      best = between;
+      threshold = i;
+    }
+  }
+  return threshold;
+}
+
+/** Connected components of a binary mask; also returns per-pixel labels. */
+function componentsOf(mask: Uint8Array, W: number, H: number) {
+  const label = new Int32Array(W * H).fill(-1);
+  const comps: Comp[] = [];
+  const stack: number[] = [];
+  for (let start = 0; start < W * H; start++) {
+    if (!mask[start] || label[start] !== -1) continue;
+    const id = comps.length;
+    let count = 0;
+    let sumX = 0;
+    let sumY = 0;
+    let minX = W;
+    let maxX = 0;
+    let minY = H;
+    let maxY = 0;
+    stack.length = 0;
+    stack.push(start);
+    label[start] = id;
+    while (stack.length) {
+      const idx = stack.pop()!;
+      count++;
+      const x = idx % W;
+      const y = (idx / W) | 0;
+      sumX += x;
+      sumY += y;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+      if (x > 0 && mask[idx - 1] && label[idx - 1] === -1) { label[idx - 1] = id; stack.push(idx - 1); }
+      if (x < W - 1 && mask[idx + 1] && label[idx + 1] === -1) { label[idx + 1] = id; stack.push(idx + 1); }
+      if (y > 0 && mask[idx - W] && label[idx - W] === -1) { label[idx - W] = id; stack.push(idx - W); }
+      if (y < H - 1 && mask[idx + W] && label[idx + W] === -1) { label[idx + W] = id; stack.push(idx + W); }
+    }
+    comps.push({ minX, maxX, minY, maxY, count, cx: sumX / count, cy: sumY / count });
+  }
+  return { comps, label };
+}
+
+const wOf = (c: Comp) => c.maxX - c.minX + 1;
+const hOf = (c: Comp) => c.maxY - c.minY + 1;
+
+function analyzePage(img: ImageData): OStaff[][] {
+  const W = img.width;
+  const H = img.height;
+  const px = img.data;
+
+  // Grayscale + binarize (transparent pixels count as white paper).
+  const gray = new Uint8Array(W * H);
+  for (let i = 0; i < W * H; i++) {
+    const o = i * 4;
+    gray[i] =
+      px[o + 3] < 128
+        ? 255
+        : Math.round(px[o] * 0.299 + px[o + 1] * 0.587 + px[o + 2] * 0.114);
+  }
+  const t = otsu(gray);
+  const bin = new Uint8Array(W * H); // 1 = black ink
+  for (let i = 0; i < gray.length; i++) bin[i] = gray[i] <= t ? 1 : 0;
+
+  // Inverted scans (white on black) — flip so ink is black.
+  const cornerBlack = (x0: number, y0: number) => {
+    let black = 0;
+    let all = 0;
+    for (let y = y0; y < y0 + 4 && y < H; y++)
+      for (let x = x0; x < x0 + 4 && x < W; x++) {
+        all++;
+        if (bin[y * W + x]) black++;
+      }
+    return all ? black / all : 0;
+  };
+  if (
+    (cornerBlack(0, 0) + cornerBlack(W - 4, 0) + cornerBlack(0, H - 4) + cornerBlack(W - 4, H - 4)) / 4 > 0.5
+  )
+    for (let i = 0; i < bin.length; i++) bin[i] = bin[i] ? 0 : 1;
+
+  // --- Staff detection by row projection ---
+  const rowCount = new Uint32Array(H);
+  for (let y = 0; y < H; y++) {
+    let c = 0;
+    const row = y * W;
+    for (let x = 0; x < W; x++) c += bin[row + x];
+    rowCount[y] = c;
+  }
+  const lineMin = W * 0.35;
+  const bands: { cy: number; th: number }[] = [];
+  for (let y = 0; y < H; ) {
+    if (rowCount[y] < lineMin) {
+      y++;
+      continue;
+    }
+    let last = y;
+    while (last + 1 < H && rowCount[last + 1] >= lineMin) last++;
+    bands.push({ cy: (y + last) / 2, th: last - y + 1 });
+    y = last + 1;
+  }
+
+  const staves: StaffGeom[] = [];
+  for (let i = 0; i + 4 < bands.length; ) {
+    const gaps = [1, 2, 3, 4].map((k) => bands[i + k].cy - bands[i + k - 1].cy);
+    const base = gaps[0];
+    const ok = base >= 3 && gaps.every((g) => g > base * 0.6 && g < base * 1.55);
+    if (ok) {
+      const lines = bands.slice(i, i + 5);
+      staves.push({
+        top: lines[0].cy,
+        spacing: (lines[4].cy - lines[0].cy) / 4,
+        bottom: lines[4].cy,
+        lines,
+      });
+      i += 5;
+    } else {
+      i++;
+    }
+  }
+  if (!staves.length) throw Error(NO_STAFF_ERROR);
+  const sMed = staves.map((s) => s.spacing).sort((a, b) => a - b)[Math.floor(staves.length / 2)] || 10;
+
+  // --- Remove staff lines (keep pixels with ink directly above/below the band) ---
+  const clean = Uint8Array.from(bin);
+  for (const st of staves) {
+    for (const line of st.lines) {
+      const top = Math.max(0, Math.round(line.cy - line.th / 2));
+      const bot = Math.min(H - 1, top + line.th - 1);
+      for (let x = 0; x < W; x++) {
+        const above = top > 0 && bin[(top - 1) * W + x];
+        const below = bot < H - 1 && bin[(bot + 1) * W + x];
+        if (above || below) continue;
+        for (let y = top; y <= bot; y++) clean[y * W + x] = 0;
+      }
+    }
+  }
+
+  const nearestStaff = (cy: number): number => {
+    let best = 0;
+    let bestD = Infinity;
+    staves.forEach((st, si) => {
+      const d = cy < st.top ? st.top - cy : cy > st.bottom ? cy - st.bottom : 0;
+      if (d < bestD) {
+        bestD = d;
+        best = si;
+      }
+    });
+    return best;
+  };
+
+  // --- Barlines: standalone verticals spanning (almost) the whole staff ---
+  const cleanLab = componentsOf(clean, W, H);
+  const barlineIds = new Set<number>();
+  const barlineXByStaff = new Map<number, number[]>();
+  cleanLab.comps.forEach((c, id) => {
+    const si = nearestStaff(c.cy);
+    const st = staves[si];
+    const s = st.spacing;
+    if (
+      hOf(c) >= 3.2 * s &&
+      wOf(c) <= 0.55 * s &&
+      c.minY <= st.top + 0.7 * s &&
+      c.maxY >= st.bottom - 0.7 * s
+    ) {
+      barlineIds.add(id);
+      const arr = barlineXByStaff.get(si) || [];
+      arr.push(c.cx);
+      barlineXByStaff.set(si, arr);
+    }
+  });
+  for (const arr of barlineXByStaff.values()) arr.sort((a, b) => a - b);
+
+  // --- Stems: long vertical runs in thin columns ---
+  const stemMask = new Uint8Array(W * H);
+  const stemMinLen = 2.2 * sMed;
+  for (let x = 0; x < W; x++) {
+    let y = 0;
+    while (y < H) {
+      if (!clean[y * W + x]) {
+        y++;
+        continue;
+      }
+      let last = y;
+      while (last + 1 < H && clean[(last + 1) * W + x]) last++;
+      const len = last - y + 1;
+      if (len >= stemMinLen) {
+        // width of the structure at the run's middle row — stems are thin
+        const midY = (y + last) >> 1;
+        let wdt = 1;
+        for (let xx = x - 1; xx >= 0 && clean[midY * W + xx]; xx--) wdt++;
+        for (let xx = x + 1; xx < W && clean[midY * W + xx]; xx++) wdt++;
+        if (wdt <= 0.6 * sMed + 1.5)
+          for (let yy = y; yy <= last; yy++) stemMask[yy * W + x] = 1;
+      }
+      y = last + 1;
+    }
+  }
+  const stemComps = componentsOf(stemMask, W, H).comps;
+
+  // Ink without stems and barlines.
+  const ink0 = Uint8Array.from(clean);
+  for (let i = 0; i < W * H; i++)
+    if (stemMask[i] || barlineIds.has(cleanLab.label[i])) ink0[i] = 0;
+
+  // Beams first-pass (needed to protect them from ledger-line removal).
+  const ink0Lab = componentsOf(ink0, W, H);
+  const beams = ink0Lab.comps.filter((c) => {
+    const si = nearestStaff(c.cy);
+    const s = staves[si].spacing;
+    return wOf(c) >= 1.7 * s && hOf(c) >= 0.18 * s && hOf(c) <= 0.85 * s && c.count / (wOf(c) * hOf(c)) > 0.5;
+  });
+  const beamBoxes = beams.map((b) => ({
+    minX: b.minX - 2, maxX: b.maxX + 2, minY: b.minY - 2, maxY: b.maxY + 2,
+  }));
+
+  // --- Remove short horizontal strokes (ledger lines) ---
+  // A stroke = run of 1.1s..3.2s, thickness ≤ 0.4s, not overlapping a beam.
+  // Pixels are kept where ink sits directly above/below the stroke band
+  // (the same trick as for staff lines) so noteheads are not sliced.
+  const ink = Uint8Array.from(ink0);
+  {
+    interface Band { minY: number; maxY: number; runs: { y: number; x0: number; x1: number }[] }
+    const bandsH: Band[] = [];
+    for (let y = 0; y < H; y++) {
+      let x = 0;
+      while (x < W) {
+        if (!ink0[y * W + x]) { x++; continue; }
+        let last = x;
+        while (last + 1 < W && ink0[y * W + last + 1]) last++;
+        const len = last - x + 1;
+        if (len >= 1.1 * sMed && len <= 3.2 * sMed) {
+          let band = bandsH[bandsH.length - 1];
+          if (
+            !band || y - band.maxY > 1 ||
+            x > band.runs[band.runs.length - 1].x1 + 2 ||
+            last < band.runs[band.runs.length - 1].x0 - 2
+          ) {
+            band = { minY: y, maxY: y, runs: [] };
+            bandsH.push(band);
+          }
+          band.maxY = y;
+          band.runs.push({ y, x0: x, x1: last });
+        }
+        x = last + 1;
+      }
+    }
+    for (const band of bandsH) {
+      const th = band.maxY - band.minY + 1;
+      if (th > 0.45 * sMed) continue;
+      const bx0 = Math.min(...band.runs.map((r) => r.x0));
+      const bx1 = Math.max(...band.runs.map((r) => r.x1));
+      if (beamBoxes.some((b) => bx0 <= b.maxX && bx1 >= b.minX && band.minY <= b.maxY && band.maxY >= b.minY)) continue;
+      for (const r of band.runs) {
+        for (let x = r.x0; x <= r.x1; x++) {
+          const above = band.minY > 0 && ink0[(band.minY - 1) * W + x];
+          const below = band.maxY < H - 1 && ink0[(band.maxY + 1) * W + x];
+          if (!above && !below) ink[r.y * W + x] = 0;
+        }
+      }
+    }
+  }
+
+  const inkLab = componentsOf(ink, W, H);
+  const headsAll = inkLab.comps;
+
+  // Group staves into systems: next staff joins if close below previous.
+  const systemsIdx: number[][] = [];
+  staves.forEach((st, si) => {
+    const cur = systemsIdx[systemsIdx.length - 1];
+    if (cur && st.top - staves[cur[cur.length - 1]].bottom < 8 * st.spacing)
+      cur.push(si);
+    else systemsIdx.push([si]);
+  });
+
+  const STEPS = ["C", "D", "E", "F", "G", "A", "B"];
+  const systemsOut: OStaff[][] = systemsIdx.map((sys) =>
+    sys.map((siGlobal, staffPos) => {
+      const st = staves[siGlobal];
+      const s = st.spacing;
+      const barlines = barlineXByStaff.get(siGlobal) || [];
+
+      const mine = headsAll.filter((c) => nearestStaff(c.cy) === siGlobal);
+      const myStems = stemComps.filter((c) => nearestStaff(c.cy) === siGlobal);
+      const myBeams = beams.filter((c) => nearestStaff(c.cy) === siGlobal);
+
+      const heads = mine.filter((c) => {
+        const w = wOf(c);
+        const h = hOf(c);
+        if (w < 0.75 * s || w > 2.3 * s || h < 0.45 * s || h > 1.5 * s) return false;
+        const aspect = w / h;
+        if (aspect < 0.6 || aspect > 2.6) return false;
+        const fill = c.count / (w * h);
+        return fill > 0.22 && fill < 0.95;
+      });
+      const dots = mine.filter((c) => {
+        const w = wOf(c);
+        const h = hOf(c);
+        return w >= 0.1 * s && w <= 0.5 * s && h >= 0.1 * s && h <= 0.55 * s && c.count / (w * h) > 0.55;
+      });
+
+      interface HeadInfo {
+        comp: Comp;
+        filled: boolean;
+        stem?: Comp;
+        beamed: boolean;
+        step: string;
+        octave: number;
+        x: number;
+      }
+      const baseIndex = staffPos === 1 ? 2 * 7 + 4 : 4 * 7 + 2; // bass G2=18, treble E4=30
+      const centerFilled = (c: Comp): boolean => {
+        const hw = Math.max(1, Math.round(wOf(c) * 0.18));
+        const hh = Math.max(1, Math.round(hOf(c) * 0.22));
+        let black = 0;
+        let all = 0;
+        for (let yy = Math.round(c.cy) - hh; yy <= Math.round(c.cy) + hh; yy++)
+          for (let xx = Math.round(c.cx) - hw; xx <= Math.round(c.cx) + hw; xx++) {
+            if (xx < 0 || yy < 0 || xx >= W || yy >= H) continue;
+            all++;
+            if (ink[yy * W + xx]) black++;
+          }
+        return all ? black / all > 0.45 : false;
+      };
+
+      const headInfos: HeadInfo[] = heads.map((c) => {
+        let stem: Comp | undefined;
+        let stemDist = Infinity;
+        for (const stm of myStems) {
+          const overlapX = stm.minX <= c.maxX + 0.3 * s && stm.maxX >= c.minX - 0.3 * s;
+          const overlapY = stm.minY <= c.cy + 0.3 * s && stm.maxY >= c.cy - 0.3 * s;
+          if (!overlapX || !overlapY) continue;
+          const dist = stm.cx < c.cx ? c.minX - stm.maxX : stm.minX - c.maxX;
+          if (dist < stemDist) {
+            stemDist = dist;
+            stem = stm;
+          }
+        }
+        const beamed = stem
+          ? myBeams.some(
+              (b) =>
+                stem!.maxX >= b.minX - 0.35 * s &&
+                stem!.minX <= b.maxX + 0.35 * s &&
+                ((stem!.minY >= b.minY - 0.35 * s && stem!.minY <= b.maxY + 0.35 * s) ||
+                  (stem!.maxY >= b.minY - 0.35 * s && stem!.maxY <= b.maxY + 0.35 * s)),
+            )
+          : false;
+        const stepOffset = Math.round((st.bottom - c.cy) / (s / 2));
+        const diatonic = baseIndex + stepOffset;
+        return {
+          comp: c,
+          filled: centerFilled(c),
+          stem,
+          beamed,
+          step: STEPS[((diatonic % 7) + 7) % 7],
+          octave: Math.floor(diatonic / 7),
+          x: c.cx,
+        };
+      });
+
+      function eventFromHeads(list: HeadInfo[]): OEvent & { x: number } {
+        const first = list[0];
+        const hasStem = !!first.stem;
+        const beamed = list.some((h) => h.beamed);
+        let type: string;
+        if (!first.filled && !hasStem) type = "whole";
+        else if (!first.filled) type = "half";
+        else if (beamed) type = "eighth";
+        else type = "quarter";
+        return {
+          rest: false,
+          notes: list.map((h) => ({ step: h.step, octave: h.octave })),
+          type,
+          dots: 0,
+          quarters: TYPE_QUARTERS[type],
+          x: Math.min(...list.map((h) => h.comp.cx)),
+        };
+      }
+
+      // Heads sharing one stem form a chord event.
+      const events: (OEvent & { x: number })[] = [];
+      const byStem = new Map<Comp, HeadInfo[]>();
+      for (const hi of headInfos)
+        if (hi.stem) {
+          const list = byStem.get(hi.stem) || [];
+          list.push(hi);
+          byStem.set(hi.stem, list);
+        }
+      const inChord = new Set<HeadInfo>();
+      for (const list of byStem.values())
+        if (list.length > 1) list.forEach((hi) => inChord.add(hi));
+      for (const hi of headInfos) if (!inChord.has(hi)) events.push(eventFromHeads([hi]));
+      for (const list of byStem.values())
+        if (list.length > 1) events.push(eventFromHeads(list));
+
+      // Augmentation dots.
+      for (const d of dots) {
+        let bestEv: (OEvent & { x: number }) | undefined;
+        let bestDx = Infinity;
+        for (const ev of events) {
+          const dx = d.cx - ev.x;
+          if (dx <= 0 || dx > 2.4 * s) continue;
+          const headCys = headInfos
+            .filter((h) => ev.notes.some((n) => n.step === h.step && n.octave === h.octave))
+            .map((h) => h.comp.cy);
+          if (!headCys.length) continue;
+          if (Math.abs(d.cy - Math.min(...headCys)) > 0.8 * s) continue;
+          if (dx < bestDx) {
+            bestDx = dx;
+            bestEv = ev;
+          }
+        }
+        if (bestEv && !bestEv.dots) {
+          bestEv.dots = 1;
+          bestEv.quarters *= 1.5;
+        }
+      }
+
+      events.sort((a, b) => a.x - b.x);
+
+      let measures: OEvent[][];
+      if (barlines.length) {
+        measures = Array.from({ length: barlines.length + 1 }, () => []);
+        for (const ev of events) {
+          let mi = 0;
+          while (mi < barlines.length && ev.x > barlines[mi]) mi++;
+          measures[mi].push(ev);
+        }
+        while (measures.length > 1 && !measures[measures.length - 1].length)
+          measures.pop();
+      } else {
+        measures = [[]];
+        let sum = 0;
+        for (const ev of events) {
+          if (sum > 0 && sum + ev.quarters > 4 + 1e-6) {
+            measures.push([]);
+            sum = 0;
+          }
+          measures[measures.length - 1].push(ev);
+          sum += ev.quarters;
+        }
+      }
+      measures = measures.map((m) => (m.length ? m : [wholeRest()]));
+      return {
+        clef: (staffPos === 1 ? "F" : "G") as "G" | "F",
+        measures,
+      };
+    }),
+  );
+  return systemsOut;
+}
+
+/* ------------------------- MusicXML generation ------------------------- */
+
+function buildMusicXml(systems: OStaff[][]): string {
+  const maxPos = Math.max(1, ...systems.map((s) => s.length));
+  const parts: { clef: "G" | "F"; measures: OEvent[][] }[] = [];
+  for (let pos = 0; pos < maxPos; pos++) {
+    const measures: OEvent[][] = [];
+    for (const sys of systems) {
+      const refCount = Math.max(1, ...sys.map((st) => st.measures.length));
+      const own = sys[pos]?.measures || [];
+      for (let i = 0; i < refCount; i++)
+        measures.push(own[i]?.length ? own[i] : [wholeRest()]);
+    }
+    parts.push({ clef: systems[0]?.[pos]?.clef || "G", measures });
+  }
+  const maxMeasures = Math.max(1, ...parts.map((p) => p.measures.length));
+  for (const p of parts)
+    while (p.measures.length < maxMeasures) p.measures.push([wholeRest()]);
+
+  const DIV = 4;
+  const esc = (s: string) =>
+    s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  const partName = (i: number, total: number) =>
+    total > 1 ? (i === 0 ? "Piano (treble)" : i === 1 ? "Piano (bass)" : `Part ${i + 1}`) : "Music";
+
+  const partList = parts
+    .map(
+      (_p, i) =>
+        `<score-part id="P${i + 1}"><part-name>${esc(partName(i, parts.length))}</part-name></score-part>`,
+    )
+    .join("");
+
+  const partsXml = parts
+    .map((p, pi) => {
+      const measuresXml = p.measures
+        .map((events, mi) => {
+          let inner = "";
+          if (mi === 0) {
+            inner += `<attributes><divisions>${DIV}</divisions><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>${p.clef}</sign><line>${p.clef === "F" ? 4 : 2}</line></clef></attributes>`;
+          }
+          for (const ev of events) {
+            const dur = Math.max(1, Math.round(ev.quarters * DIV));
+            const dotXml = ev.dots ? "<dot/>".repeat(ev.dots) : "";
+            if (ev.rest) {
+              inner += `<note><rest${ev.measureRest ? ' measure="yes"' : ""}/><duration>${dur}</duration><voice>1</voice><type>${ev.measureRest ? "whole" : ev.type}</type>${dotXml}</note>`;
+            } else {
+              ev.notes.forEach((n, ni) => {
+                inner += `<note>${ni > 0 ? "<chord/>" : ""}<pitch><step>${n.step}</step><octave>${n.octave}</octave></pitch><duration>${dur}</duration><voice>1</voice><type>${ev.type}</type>${dotXml}</note>`;
+              });
+            }
+          }
+          return `<measure number="${mi + 1}">${inner}</measure>`;
+        })
+        .join("");
+      return `<part id="P${pi + 1}">${measuresXml}</part>`;
+    })
+    .join("");
+
+  return (
+    `<?xml version="1.0" encoding="UTF-8"?>\n` +
+    `<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">\n` +
+    `<score-partwise version="4.0"><work><work-title>Recognized from sheet music</work-title></work><identification><encoding><software>Forma OMR</software></encoding></identification><part-list>${partList}</part-list>${partsXml}</score-partwise>`
+  );
+}
+
+/* ------------------------------ entry point ------------------------------ */
+
+export async function convertOcr(
+  files: File[],
+  to: string,
+  s: Settings,
+  progress: Progress,
+): Promise<File[]> {
+  if (!files.length) throw Error("No files");
+
+  const pages: File[] = [];
+  for (const [i, f] of files.entries()) {
+    if (ext(f) === "pdf") {
+      const rendered = await render(f, "png", { ...s, dpi: s.dpi || 200 }, (n) =>
+        progress(((i + n / 100) / files.length) * 40),
+      );
+      pages.push(...rendered);
+    } else {
+      pages.push(f);
+    }
+  }
+  if (!pages.length) throw Error(NO_STAFF_ERROR);
+
+  const systems: OStaff[][] = [];
+  for (const [i, pageFile] of pages.entries()) {
+    const canvas = await renderToCanvas(pageFile, {
+      maxSide: s.maxSide > 0 ? s.maxSide : 2600,
+    });
+    try {
+      const ctx = canvas.getContext("2d");
+      if (!ctx) throw Error("Couldn't create the image");
+      const imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      systems.push(...analyzePage(imageData));
+    } finally {
+      canvas.width = 0;
+      canvas.height = 0;
+    }
+    progress(40 + ((i + 1) / pages.length) * 40);
+  }
+
+  const noteCount = systems
+    .flat()
+    .flatMap((st) => st.measures)
+    .flat()
+    .reduce((a, e) => a + e.notes.length, 0);
+  if (!noteCount)
+    throw Error(
+      "No notes recognized. Try a clearer scan or a good export image of the sheet music (black on white, staff lines sharp).",
+    );
+
+  const musicxml = buildMusicXml(systems);
+  progress(85);
+  const base = stem(files[0]);
+
+  if (to === "musicxml") {
+    progress(100);
+    return [
+      new File([musicxml], `${base}.musicxml`, {
+        type: "application/vnd.recordare.musicxml+xml",
+      }),
+    ];
+  }
+  if (to === "mscx") {
+    const mscx = musicxmlToMscx(musicxml);
+    progress(100);
+    return [new File([mscx], `${base}.mscx`, { type: "text/xml" })];
+  }
+  if (to === "mscz") {
+    const mscx = musicxmlToMscx(musicxml);
+    const inner = `${base}.mscx`;
+    return packText(mscx, inner, containerXml(inner), "mscz", base, progress);
+  }
+  const inner = `${base}.musicxml`;
+  return packText(
+    musicxml,
+    inner,
+    containerXml(inner, "application/vnd.recordare.musicxml+xml"),
+    "mxl",
+    base,
+    progress,
+  );
+}
