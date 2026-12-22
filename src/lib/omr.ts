@@ -548,68 +548,35 @@ function analyzePage(img: ImageData): OStaff[][] {
         return w >= 0.1 * s && w <= 0.5 * s && h >= 0.1 * s && h <= 0.55 * s && c.count / (w * h) > 0.55;
       });
 
-      // Whole/half rests: solid rectangles hanging from an upper line
-      // (whole) or sitting on a lower line such as the middle (half).
-      const restEvents: (OEvent & { x: number })[] = [];
-      {
-        const headCfg = new Set(heads);
-        const dotCfg = new Set(dots);
-        for (const c of mine) {
-          if (headCfg.has(c) || dotCfg.has(c) || inClef(c)) continue;
-          const w = wOf(c);
-          const h = hOf(c);
-          if (w < 0.7 * s || w > 1.6 * s || h < 0.25 * s || h > 0.8 * s) continue;
-          if (w / h < 1.5 || c.count / (w * h) <= 0.82) continue;
-          if (
-            myBeams.some(
-              (bm) =>
-                c.minX <= bm.maxX + 2 && c.maxX >= bm.minX - 2 &&
-                c.minY <= bm.maxY + 2 && c.maxY >= bm.minY - 2,
-            )
-          )
-            continue;
-          const lineCys = st.lines.map((l) => l.cy);
-          const topOnUpperLine = lineCys.some(
-            (cy, i) => i <= 1 && Math.abs(c.minY - cy) <= 0.35 * s,
-          );
-          const botOnLowerLine = lineCys.some(
-            (cy, i) => i >= 2 && Math.abs(c.maxY - cy) <= 0.35 * s,
-          );
-          if (topOnUpperLine)
-            restEvents.push({ rest: true, notes: [], type: "whole", dots: 0, quarters: 4, x: c.cx });
-          else if (botOnLowerLine)
-            restEvents.push({ rest: true, notes: [], type: "half", dots: 0, quarters: 2, x: c.cx });
-        }
-      }
-
-      // Tall narrow glyphs from the pre-stem-removal layer: key-signature
-      // sharps/flats, accidentals, clef parts, time-signature digits.
-      // Components overlapping a notehead are head+stem constructs of
-      // that layer, not standalone glyphs.
-      const glyphs = staffGlyphsAll.filter((c) => {
+      const glyphsPrelim = staffGlyphsAll.filter((c) => {
         const w = wOf(c);
         const h = hOf(c);
         if (h < 1.1 * s || h > 3.2 * s || w < 0.3 * s || w > 1.2 * s) return false;
         if (c.count / (w * h) <= 0.12) return false;
-        return !heads.some(
-          (hd) =>
-            c.minX <= hd.maxX && c.maxX >= hd.minX &&
-            c.minY <= hd.maxY && c.maxY >= hd.minY,
-        );
+        if (
+          heads.some(
+            (hd) =>
+              c.minX <= hd.maxX && c.maxX >= hd.minX &&
+              c.minY <= hd.maxY && c.maxY >= hd.minY,
+          )
+        )
+          return false;
+        return true;
       });
-      const firstHeadX = heads.length ? Math.min(...heads.map((c) => c.minX)) : W;
 
+      const firstHeadX = heads.length ? Math.min(...heads.map((c) => c.minX)) : W;
       // Key signature: candidate glyphs well before the first notehead,
       // scored against the standard sharp/flat placement patterns.
       let keyFifths = 0;
+      let matchedKeyGlyphs: Comp[] = [];
       {
         const isBass = staffPos === 1;
         const sharpPos = isBass ? BASS_SHARPS : TREBLE_SHARPS;
         const flatPos = isBass ? BASS_FLATS : TREBLE_FLATS;
-        const cands = glyphs
-          .filter((c) => c.maxX < firstHeadX - 1.8 * s)
-          .map((c) => (st.bottom - c.cy) / (s / 2));
+        const candGlyphs = glyphsPrelim.filter((c) => c.maxX < firstHeadX - 1.8 * s);
+        const cands = candGlyphs.map((c) => (st.bottom - c.cy) / (s / 2));
         let bestScore = 0;
+        let bestUsed: number[] = [];
         for (let f = -7; f <= 7; f++) {
           if (!f) continue;
           const expected = (f > 0 ? sharpPos : flatPos).slice(0, Math.abs(f));
@@ -628,10 +595,134 @@ function analyzePage(img: ImageData): OStaff[][] {
           if (matched >= Math.ceil(expected.length * 0.6) && score > bestScore) {
             bestScore = score;
             keyFifths = f;
+            bestUsed = [...usedCand];
           }
         }
         if (bestScore <= 0) keyFifths = 0;
+        matchedKeyGlyphs = keyFifths ? bestUsed.map((i) => candGlyphs[i]) : [];
       }
+
+
+      // Rests: whole/half are solid rectangles hanging from an upper
+      // line (whole) or sitting on a lower line (half); eighth is a
+      // bulb + diagonal stroke; quarter is a tall zigzag. Candidates
+      // must sit after the clef/key zone, clear of stems (flags) and
+      // not hugging a notehead on the left (accidentals).
+      const restEvents: (OEvent & { x: number })[] = [];
+      const restBoxes: Comp[] = [];
+      {
+        const headCfg = new Set(heads);
+        const dotCfg = new Set(dots);
+        // Rests must sit outside the clef/key zone: glyphs before
+        // the key's end are key accidentals or clef parts, not rests.
+        const keyZoneEnd = Math.max(
+          0,
+          ...clefBoxes.map((c) => c.maxX),
+          ...matchedKeyGlyphs.map((c) => c.maxX),
+        );
+        const overlapsBeam = (c: Comp) =>
+          myBeams.some(
+            (bm) =>
+              c.minX <= bm.maxX + 2 && c.maxX >= bm.minX - 2 &&
+              c.minY <= bm.maxY + 2 && c.maxY >= bm.minY - 2,
+          );
+        const overlapsStem = (c: Comp) =>
+          myStems.some(
+            (sm) =>
+              c.minX <= sm.maxX + 0.15 * s && c.maxX >= sm.minX - 0.15 * s &&
+              c.minY <= sm.maxY + 0.15 * s && c.maxY >= sm.minY - 0.15 * s,
+          );
+        const hugsHead = (c: Comp) =>
+          heads.some((hd) => {
+            const gap = hd.minX - c.maxX;
+            return gap >= -0.3 * s && gap <= 1.3 * s && Math.abs(hd.cy - c.cy) <= 1.3 * s;
+          });
+        const slabOffsets = (c: Comp, id: number, slabs: number): number[] => {
+          const sums = new Float64Array(slabs);
+          const cnts = new Int32Array(slabs);
+          const hgt = hOf(c);
+          for (let yy = c.minY; yy <= c.maxY; yy++) {
+            const k = Math.min(slabs - 1, Math.floor(((yy - c.minY) / Math.max(1, hgt)) * slabs));
+            let sx = 0;
+            let n = 0;
+            const rowOff = yy * W;
+            for (let xx = c.minX; xx <= c.maxX; xx++)
+              if (inkLab.label[rowOff + xx] === id) {
+                sx += xx;
+                n++;
+              }
+            if (n) {
+              sums[k] += sx / n;
+              cnts[k]++;
+            }
+          }
+          const midX = (c.minX + c.maxX) / 2;
+          return Array.from(sums, (v, i) => (cnts[i] ? (v / cnts[i] - midX) / wOf(c) : 0));
+        };
+        const addRest = (c: Comp, type: string, quarters: number) => {
+          restEvents.push({ rest: true, notes: [], type, dots: 0, quarters, x: c.cx });
+          restBoxes.push(c);
+        };
+        for (const c of mine) {
+          if (headCfg.has(c) || dotCfg.has(c) || inClef(c)) continue;
+          if (c.minX <= keyZoneEnd + 0.3 * s) continue;
+          const w = wOf(c);
+          const h = hOf(c);
+          const fill = c.count / (w * h);
+          // Whole/half rests: solid rectangles on a line edge.
+          if (w >= 0.7 * s && w <= 1.6 * s && h >= 0.25 * s && h <= 0.8 * s && w / h >= 1.5 && fill > 0.82) {
+            if (overlapsBeam(c) || overlapsStem(c)) continue;
+            const lineCys = st.lines.map((l) => l.cy);
+            const topOnUpperLine = lineCys.some((cy, i) => i <= 1 && Math.abs(c.minY - cy) <= 0.35 * s);
+            const botOnLowerLine = lineCys.some((cy, i) => i >= 2 && Math.abs(c.maxY - cy) <= 0.35 * s);
+            if (topOnUpperLine) addRest(c, "whole", 4);
+            else if (botOnLowerLine) addRest(c, "half", 2);
+            continue;
+          }
+          // Quarter rest: tall zigzag (centroid alternates by slab).
+          // Eighth rest: bulb upper-left + diagonal stroke.
+          if (h < 1.3 * s || h > 3.4 * s || w < 0.45 * s || w > 1.45 * s) continue;
+          if (fill < 0.15 || fill > 0.6) continue;
+          if (c.cy < st.top - 0.4 * s || c.cy > st.bottom + 0.2 * s) continue;
+          if (overlapsBeam(c) || overlapsStem(c) || hugsHead(c)) continue;
+          const id = headsAll.indexOf(c);
+          if (id < 0) continue;
+          if (h >= 2.0 * s) {
+            const offs = slabOffsets(c, id, 8);
+            let changes = 0;
+            let prevSign = 0;
+            let maxAbs = 0;
+            for (const o of offs) {
+              maxAbs = Math.max(maxAbs, Math.abs(o));
+              const sg = o > 0.04 ? 1 : o < -0.04 ? -1 : 0;
+              if (sg && prevSign && sg !== prevSign) changes++;
+              if (sg) prevSign = sg;
+            }
+            if (changes >= 3 && maxAbs >= 0.12) {
+              addRest(c, "quarter", 1);
+              continue;
+            }
+          }
+          if (h <= 2.8 * s) {
+            const thirds = slabOffsets(c, id, 3);
+            if (thirds[0] < -0.05 && thirds[2] - thirds[0] > 0.18) addRest(c, "eighth", 0.5);
+          }
+        }
+      }
+
+      // Tall narrow glyphs from the pre-stem-removal layer: key-signature
+      // sharps/flats, accidentals, clef parts, time-signature digits.
+      // Components overlapping a notehead are head+stem constructs of
+      // that layer, not standalone glyphs.
+
+      const glyphs = glyphsPrelim.filter(
+        (c) =>
+          !restBoxes.some(
+            (rb) =>
+              c.minX <= rb.maxX + 0.15 * s && c.maxX >= rb.minX - 0.15 * s &&
+              c.minY <= rb.maxY + 0.15 * s && c.maxY >= rb.minY - 0.15 * s,
+          ),
+      );
 
       interface HeadInfo {
         comp: Comp;
