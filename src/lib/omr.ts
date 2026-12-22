@@ -42,6 +42,8 @@ interface ONote {
   alter?: number;
   accidental?: string; // explicit glyph: sharp | flat | natural
   tieStart?: boolean;
+  slurStart?: boolean;
+  slurStop?: boolean;
   tieStop?: boolean;
 }
 interface OEvent {
@@ -1248,6 +1250,99 @@ function analyzePage(img: ImageData): OStaff[][] {
             }
           }
         }
+        // Phrase slurs: remaining wide thin arcs whose ends hug
+        // noteheads (spanning differing pitches or 3+ notes).
+        {
+          const evs = flatEvs.filter((e) => !e.rest && e.notes.length);
+          const headCyOf = (ev: OEvent) => {
+            const n = ev.notes[0];
+            const dia = n.octave * 7 + STEPS.indexOf(n.step);
+            return st.bottom - (dia - baseIndex) * (s / 2);
+          };
+          const nearIdx = (edgeX: number) => {
+            let best = -1;
+            let bd = Infinity;
+            evs.forEach((e, i) => {
+              const d = Math.abs(e.x - edgeX);
+              if (d < bd) {
+                bd = d;
+                best = i;
+              }
+            });
+            return bd <= 1.6 * s ? best : -1;
+          };
+          for (const ac of glyphLab.comps) {
+            if (usedArcs.has(ac) || nearestStaff(ac.cy) !== siGlobal) continue;
+            const aw = wOf(ac);
+            const ah = hOf(ac);
+            if (aw < 1.6 * s || ah < 0.15 * s || ah > 3.0 * s) continue;
+            const fillA = ac.count / (aw * ah);
+            if (fillA < 0.03 || fillA > 0.4) continue;
+            if (
+              heads.some((hd) => {
+                const ox = Math.min(ac.maxX, hd.maxX) - Math.max(ac.minX, hd.minX) + 1;
+                const oy = Math.min(ac.maxY, hd.maxY) - Math.max(ac.minY, hd.minY) + 1;
+                return ox > 0.35 * s && oy > 0.25 * s;
+              })
+            )
+              continue;
+            if (
+              myBeams.some(
+                (bm) =>
+                  ac.minX <= bm.maxX && ac.maxX >= bm.minX &&
+                  ac.minY <= bm.maxY && ac.maxY >= bm.minY,
+              )
+            )
+              continue;
+            const si2 = nearIdx(ac.minX);
+            const ei2 = nearIdx(ac.maxX);
+            if (si2 < 0 || ei2 < 0 || ei2 - si2 < 1) continue;
+            void headCyOf;
+            // The arc must hug the staff band (slurs over stemmed
+            // notes sit above the stem ends, far from the heads).
+            if (ac.cy < st.top - 4.5 * s || ac.cy > st.bottom + 4.5 * s) continue;
+            // A same-pitch arc between adjacent notes is a tie the
+            // tie pass missed, not a phrase slur.
+            if (ei2 - si2 === 1) {
+              const a = evs[si2].notes[0];
+              const b = evs[ei2].notes[0];
+              if (
+                a.step === b.step &&
+                a.octave === b.octave &&
+                (a.alter ?? 0) === (b.alter ?? 0)
+              )
+                continue;
+            }
+            // Hairpins (crescendo/decrescendo) open at one end: the
+            // ink spread across the end columns is large there,
+            // while a slur's ends are single points.
+            {
+              const acId = glyphLab.comps.indexOf(ac);
+              const endSpread = (x0: number, x1: number) => {
+                let mn = Infinity;
+                let mx = -Infinity;
+                for (let yy = ac.minY; yy <= ac.maxY; yy++)
+                  for (let xx = x0; xx <= x1; xx++)
+                    if (glyphLab.label[yy * W + xx] === acId) {
+                      if (yy < mn) mn = yy;
+                      if (yy > mx) mx = yy;
+                    }
+                return mx >= mn ? mx - mn : 0;
+              };
+              if (
+                endSpread(ac.minX, ac.minX + 2) > 0.45 * ah + 3 ||
+                endSpread(ac.maxX - 2, ac.maxX) > 0.45 * ah + 3
+              )
+                continue;
+            }
+            const sn = evs[si2].notes[0];
+            const en = evs[ei2].notes[0];
+            if (!sn || !en || sn.slurStart || en.slurStop) continue;
+            sn.slurStart = true;
+            en.slurStop = true;
+            usedArcs.add(ac);
+          }
+        }
       }
       // Tuplets: a small "3" digit glyph near a beamed/flagged group
       // of three notes. The digit sits by the beam, well away from
@@ -1484,9 +1579,10 @@ function buildMusicXml(systems: OStaff[][]): string {
             } else {
               ev.notes.forEach((n, ni) => {
                 const tieXml = `${n.tieStop ? '<tie type="stop"/>' : ""}${n.tieStart ? '<tie type="start"/>' : ""}`;
+                const slurXml = `${n.slurStop ? '<slur type="stop"/>' : ""}${n.slurStart ? '<slur type="start"/>' : ""}`;
                 const tiedXml =
-                  n.tieStop || n.tieStart
-                    ? `<notations>${n.tieStop ? '<tied type="stop"/>' : ""}${n.tieStart ? '<tied type="start"/>' : ""}</notations>`
+                  n.tieStop || n.tieStart || n.slurStop || n.slurStart
+                    ? `<notations>${n.tieStop ? '<tied type="stop"/>' : ""}${n.tieStart ? '<tied type="start"/>' : ""}${slurXml}</notations>`
                     : "";
                 const tmXml = ev.timeModification
                   ? `<time-modification><actual-notes>${ev.timeModification.actual}</actual-notes><normal-notes>${ev.timeModification.normal}</normal-notes></time-modification>`
